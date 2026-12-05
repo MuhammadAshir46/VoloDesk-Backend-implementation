@@ -1,0 +1,136 @@
+{
+  "$comment": "OpenAPI 3.1 additive patch for Phase 5.2 Kanban board read endpoint (Chunk 5.2D). Merge this fragment into public/assets/aistudio/deepseek_json_20261104_3919c6_d384e6b2.json at the next documentation update. Uses verified base spec refs (#/components/parameters/ProjectIdParam, #/components/schemas/SuccessResponse, #/components/responses/Unauthorized|Forbidden|NotFound|ValidationError|RateLimited).",
+  "info": {
+    "title": "Phase 5.2 Kanban Board — OpenAPI Patch Fragment",
+    "description": "Additive patch to the base OpenAPI 3.1 spec for the Phase 5.2 Kanban board read endpoint. Not a standalone spec. Merge into base spec under paths and components.",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/projects/{projectId}/kanban": {
+      "parameters": [
+        { "$ref": "#/components/parameters/ProjectIdParam" }
+      ],
+      "get": {
+        "tags": ["Kanban"],
+        "summary": "Get the Kanban board for a project",
+        "description": "Returns tasks grouped by status column (TODO, IN_PROGRESS, DONE). Read-only. Fixed columns per SRS v3.0 §4.6 (Tier 1 — no WIP limits, no configurable columns). The `isBlocked` badge on each card reflects open dependency blockers (Phase 5 FR-KAN-03 enforcement is reflected in the badge).",
+        "operationId": "getProjectKanbanBoard",
+        "parameters": [
+          {
+            "name": "perColumnLimit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 },
+            "description": "Maximum number of cards returned per status column. May truncate; see `hasMore`."
+          },
+          {
+            "name": "includeDone",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean", "default": true },
+            "description": "When false, the DONE column is omitted entirely."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Kanban board grouped by status column",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/KanbanBoardDTO" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/ValidationError" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "KanbanCardDTO": {
+        "type": "object",
+        "required": [
+          "id",
+          "projectId",
+          "title",
+          "status",
+          "priority",
+          "dueDate",
+          "completedAt",
+          "assigneeIds",
+          "subtaskTotal",
+          "subtaskDone",
+          "isBlocked",
+          "blockedByCount"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "projectId": { "type": "string", "format": "uuid" },
+          "title": { "type": "string", "maxLength": 200 },
+          "status": { "type": "string", "enum": ["TODO", "IN_PROGRESS", "DONE"] },
+          "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+          "dueDate": { "type": ["string", "null"], "format": "date-time" },
+          "completedAt": { "type": ["string", "null"], "format": "date-time" },
+          "assigneeIds": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" }
+          },
+          "subtaskTotal": { "type": "integer", "minimum": 0 },
+          "subtaskDone": { "type": "integer", "minimum": 0 },
+          "isBlocked": { "type": "boolean" },
+          "blockedByCount": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "KanbanColumnDTO": {
+        "type": "object",
+        "required": [
+          "status",
+          "label",
+          "displayOrder",
+          "taskCount",
+          "cards",
+          "hasMore"
+        ],
+        "properties": {
+          "status": { "type": "string", "enum": ["TODO", "IN_PROGRESS", "DONE"] },
+          "label": { "type": "string" },
+          "displayOrder": { "type": "integer", "minimum": 0 },
+          "taskCount": { "type": "integer", "minimum": 0 },
+          "cards": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/KanbanCardDTO" }
+          },
+          "hasMore": { "type": "boolean" }
+        }
+      },
+      "KanbanBoardDTO": {
+        "type": "object",
+        "required": ["projectId", "columns", "totalTaskCount", "generatedAt"],
+        "properties": {
+          "projectId": { "type": "string", "format": "uuid" },
+          "columns": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/KanbanColumnDTO" }
+          },
+          "totalTaskCount": { "type": "integer", "minimum": 0 },
+          "generatedAt": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}

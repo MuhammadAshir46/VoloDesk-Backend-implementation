@@ -1,0 +1,92 @@
+{
+  "$comment": "OpenAPI patch for Phase 4 Tasks module (Chunk 4C). Merge this fragment into public/assets/aistudio/deepseek_json_20261104_3919c6_d384e6b2.json at the next documentation update. Covers D2 (additive PATCH /tasks/:taskId/subtasks endpoint) and D3 (startDate/completedAt/updatedAt fields on Task schema). Uses $refs verified in PRE-STEP #11 (TaskIdParam, SuccessResponse, Task, and standard error responses all confirmed present).",
+  "paths": {
+    "/tasks/{taskId}/subtasks": {
+      "parameters": [
+        { "$ref": "#/components/parameters/TaskIdParam" }
+      ],
+      "patch": {
+        "tags": ["Tasks"],
+        "summary": "Update an existing subtask's title and/or done state (D2 additive)",
+        "operationId": "updateSubtask",
+        "description": "Additive endpoint — not in the original OpenAPI spec. Required by FR-TASK-06 (mutable subtask completion state stored in tasks.subtasks JSONB). Auth: Manager or Contributor project role. Emits task.updated with { subtasks } changes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["subtaskId"],
+                "properties": {
+                  "subtaskId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Stable UUID of the subtask within the task's JSONB subtasks array."
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "done": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Subtask updated; returns the full Task DTO",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/Task" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "$ref": "#/components/responses/ValidationError" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "TaskAdditionalFields": {
+        "$comment": "Merge these properties into the existing Task schema in the source spec (note: startDate and completedAt are already present in deepseek_json_20261104_3919c6_d384e6b2.json; updatedAt is additive).",
+        "properties": {
+          "startDate": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "G-04 additive field — SRS FR-TASK-14 requires start date; frozen dictionary omitted it. Present on Task DTO for Sprint 6."
+          },
+          "completedAt": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "G-04 additive field — set when status transitions to DONE, cleared on reopen. Needed for FR-AN-07 cycle-time analytics."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Server-side last-modified timestamp (standard Prisma @updatedAt column)."
+          }
+        }
+      }
+    }
+  }
+}
