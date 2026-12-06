@@ -7,14 +7,15 @@
  * and SRS v3.0 §4.8, §6.2, Appendix A. Flat comment model (no threading).
  */
 
-import type { Prisma } from "@prisma/client";
-import { APP_CONSTANTS } from "../../config/constants.js";
-import type { PaginationMeta } from "../../core/responses/index.js";
+import type { Prisma } from '@prisma/client';
+import { APP_CONSTANTS } from '../../config/constants.js';
+import type { PaginationMeta } from '../../core/responses/index.js';
+import type { PendingNotificationEmit } from '../notifications/notifications.types.js';
 import type {
   CreateCommentInput,
   ListCommentsQuery,
   UpdateCommentInput,
-} from "./comments.validation.js";
+} from './comments.validation.js';
 
 /**
  * BR-COL-02 / FR-COMM-03: 15-minute edit window from comment creation,
@@ -65,12 +66,12 @@ export interface CommentListDTO {
 export interface CommentAuthority {
   actorId: string;
   actorGlobalRole: string;
-  projectRole: "Manager" | "Contributor" | "Viewer";
+  projectRole: 'Manager' | 'Contributor' | 'Viewer';
   correlationId?: string;
 }
 
 /**
- * Input passed to the deferred Phase 8 notification hook when a comment with
+ * Input passed to the Phase 8 notification hook when a comment with
  * validated mentions is created inside a transaction.
  */
 export interface CommentNotificationHookInput {
@@ -79,13 +80,15 @@ export interface CommentNotificationHookInput {
   projectId: string;
   authorId: string;
   mentionedUserIds: string[];
+  body: string;
   tx: Prisma.TransactionClient;
 }
 
 /**
- * Type-only extension hook for Phase 8 (Notifications) integration.
- * No implementation exists in Phase 7A.
+ * Extension hook for Phase 8 (Notifications) integration.
+ * Persists notifications inside `input.tx` and returns pending descriptors
+ * for post-commit real-time emission (`DEC-803`).
  */
 export type CommentNotificationHook = (
   input: CommentNotificationHookInput,
-) => Promise<void>;
+) => Promise<PendingNotificationEmit[]>;

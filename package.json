@@ -23,6 +23,7 @@
     "smoke:phase-5": "tsx scripts/smoke/phase-5.smoke.ts",
     "smoke:phase-5.2": "tsx scripts/smoke/phase-5.2.smoke.ts",
     "smoke:phase-7": "tsx scripts/smoke/phase-7.smoke.ts",
+    "smoke:phase-8": "tsx scripts/smoke/phase-8.smoke.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",

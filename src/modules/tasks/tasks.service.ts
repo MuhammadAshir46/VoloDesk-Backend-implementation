@@ -55,8 +55,14 @@ import {
 } from '../../../shared/socket.contract.js';
 import { tasksRepository, tasksTx } from './tasks.repository.js';
 import { toTaskDTO } from './tasks.mapper.js';
-import { diffTaskUpdate } from './tasks.audit.js';
+import { diffTaskUpdate, recordTaskAudit } from './tasks.audit.js';
 import { dependenciesTx } from './dependencies/dependency.repository.js';
+import {
+  createInTransaction,
+  emitPendingNotifications,
+  type CreateNotificationInput,
+  type PendingNotificationEmit,
+} from '../notifications/index.js';
 import type {
   AddSubtaskRequest,
   CreateTaskRequest,
@@ -249,7 +255,7 @@ export async function create(
   const assigneeIds = Array.from(new Set(input.assigneeIds ?? []));
   await assertAssigneesAreProjectMembers(projectId, assigneeIds);
 
-  const task = await prisma.$transaction(async (tx) => {
+  const { task, pendingNotifications } = await prisma.$transaction(async (tx) => {
     const created = await tasksTx.create(tx, {
       project: { connect: { id: projectId } },
       title: input.title,
@@ -268,27 +274,48 @@ export async function create(
       },
     });
 
-    await tx.auditLog.create({
-      data: {
-        actorId: ctx.actorId,
-        entityType: 'Task',
-        entityId: created.id,
-        action: 'CREATE',
-        oldValues: {} as Prisma.InputJsonObject,
-        newValues: {
-          title: created.title,
-          status: created.status,
-          priority: created.priority,
-          dueDate: created.dueDate?.toISOString() ?? null,
-          startDate: created.startDate?.toISOString() ?? null,
-          estimatedEffort: Number(created.estimatedEffort),
-          assigneeIds,
-        } as Prisma.InputJsonObject,
-        correlationId,
+    await recordTaskAudit(tx, {
+      actorId: ctx.actorId,
+      entityType: 'Task',
+      entityId: created.id,
+      action: 'CREATE',
+      oldValues: {},
+      newValues: {
+        title: created.title,
+        status: created.status,
+        priority: created.priority,
+        dueDate: created.dueDate?.toISOString() ?? null,
+        startDate: created.startDate?.toISOString() ?? null,
+        estimatedEffort: Number(created.estimatedEffort),
+        assigneeIds,
       },
+      correlationId,
     });
 
-    return created;
+    let pending: PendingNotificationEmit[] = [];
+    if (assigneeIds.length > 0) {
+      const actor = await tx.user.findUnique({
+        where: { id: ctx.actorId },
+        select: { fullName: true },
+      });
+      if (actor) {
+        const notificationInputs: CreateNotificationInput[] = assigneeIds.map((userId) => ({
+          userId,
+          type: 'TASK_ASSIGNED',
+          payload: {
+            projectId,
+            taskId: created.id,
+            taskTitle: created.title,
+            actorId: ctx.actorId,
+            actorName: actor.fullName,
+          },
+          dedupeKey: created.id,
+        }));
+        pending = await createInTransaction(tx, ctx.actorId, notificationInputs);
+      }
+    }
+
+    return { task: created, pendingNotifications: pending };
   });
 
   const withAssignees = await tasksRepository.findById(task.id);
@@ -313,6 +340,8 @@ export async function create(
     payload,
     [projectRoom(withAssignees.projectId)],
   );
+
+  await emitPendingNotifications(pendingNotifications, ctx.actorId);
 
   return toTaskDTO(withAssignees);
 }
@@ -354,7 +383,7 @@ export async function update(
   const becameDone = statusTransitioning && input.status === 'DONE';
   const reopened = statusTransitioning && before.status === 'DONE';
 
-  await prisma.$transaction(async (tx) => {
+  const { pendingNotifications } = await prisma.$transaction(async (tx) => {
     if (becameDone) {
       await assertCanTransitionToDone(tx, taskId);
     }
@@ -370,17 +399,42 @@ export async function update(
       ...(reopened ? { completedAt: null } : {}),
     });
 
-    await tx.auditLog.create({
-      data: {
-        actorId: ctx.actorId,
-        entityType: 'Task',
-        entityId: taskId,
-        action: 'UPDATE',
-        oldValues: oldValues as Prisma.InputJsonObject,
-        newValues: newValues as Prisma.InputJsonObject,
-        correlationId,
-      },
+    await recordTaskAudit(tx, {
+      actorId: ctx.actorId,
+      entityType: 'Task',
+      entityId: taskId,
+      action: 'UPDATE',
+      oldValues,
+      newValues,
+      correlationId,
     });
+
+    let pending: PendingNotificationEmit[] = [];
+    if (statusTransitioning && before.assignees.length > 0) {
+      const actor = await tx.user.findUnique({
+        where: { id: ctx.actorId },
+        select: { fullName: true },
+      });
+      if (actor) {
+        const notificationInputs: CreateNotificationInput[] = before.assignees.map((a) => ({
+          userId: a.userId,
+          type: 'TASK_STATUS_CHANGED',
+          payload: {
+            projectId: before.projectId,
+            taskId,
+            taskTitle: before.title,
+            oldStatus: before.status,
+            newStatus: input.status!,
+            actorId: ctx.actorId,
+            actorName: actor.fullName,
+          },
+          dedupeKey: `${taskId}:${input.status}`,
+        }));
+        pending = await createInTransaction(tx, ctx.actorId, notificationInputs);
+      }
+    }
+
+    return { pendingNotifications: pending };
   });
 
   const after = await tasksRepository.findById(taskId);
@@ -415,6 +469,8 @@ export async function update(
     );
   }
 
+  await emitPendingNotifications(pendingNotifications, ctx.actorId);
+
   return toTaskDTO(after);
 }
 
@@ -438,22 +494,20 @@ export async function deleteTask(taskId: string, ctx: ServiceContext): Promise<v
   await prisma.$transaction(async (tx) => {
     await tasksTx.delete(tx, taskId);
 
-    await tx.auditLog.create({
-      data: {
-        actorId: ctx.actorId,
-        entityType: 'Task',
-        entityId: taskId,
-        action: 'DELETE',
-        oldValues: {
-          title: task.title,
-          status: task.status,
-          priority: task.priority,
-          projectId: task.projectId,
-          assigneeIds: task.assignees.map((a) => a.userId),
-        } as Prisma.InputJsonObject,
-        newValues: {} as Prisma.InputJsonObject,
-        correlationId,
+    await recordTaskAudit(tx, {
+      actorId: ctx.actorId,
+      entityType: 'Task',
+      entityId: taskId,
+      action: 'DELETE',
+      oldValues: {
+        title: task.title,
+        status: task.status,
+        priority: task.priority,
+        projectId: task.projectId,
+        assigneeIds: task.assignees.map((a) => a.userId),
       },
+      newValues: {},
+      correlationId,
     });
   });
 
@@ -500,7 +554,7 @@ export async function updateStatus(
   const becameDone = newStatus === 'DONE';
   const reopened = before.status === 'DONE' && newStatus !== 'DONE';
 
-  await prisma.$transaction(async (tx) => {
+  const { pendingNotifications } = await prisma.$transaction(async (tx) => {
     if (becameDone) {
       await assertCanTransitionToDone(tx, taskId);
     }
@@ -510,17 +564,42 @@ export async function updateStatus(
       ...(reopened ? { completedAt: null } : {}),
     });
 
-    await tx.auditLog.create({
-      data: {
-        actorId: ctx.actorId,
-        entityType: 'Task',
-        entityId: taskId,
-        action: 'UPDATE',
-        oldValues: { status: before.status } as Prisma.InputJsonObject,
-        newValues: { status: newStatus } as Prisma.InputJsonObject,
-        correlationId,
-      },
+    await recordTaskAudit(tx, {
+      actorId: ctx.actorId,
+      entityType: 'Task',
+      entityId: taskId,
+      action: 'UPDATE',
+      oldValues: { status: before.status },
+      newValues: { status: newStatus },
+      correlationId,
     });
+
+    let pending: PendingNotificationEmit[] = [];
+    if (before.assignees.length > 0) {
+      const actor = await tx.user.findUnique({
+        where: { id: ctx.actorId },
+        select: { fullName: true },
+      });
+      if (actor) {
+        const notificationInputs: CreateNotificationInput[] = before.assignees.map((a) => ({
+          userId: a.userId,
+          type: 'TASK_STATUS_CHANGED',
+          payload: {
+            projectId: before.projectId,
+            taskId,
+            taskTitle: before.title,
+            oldStatus: before.status,
+            newStatus,
+            actorId: ctx.actorId,
+            actorName: actor.fullName,
+          },
+          dedupeKey: `${taskId}:${newStatus}`,
+        }));
+        pending = await createInTransaction(tx, ctx.actorId, notificationInputs);
+      }
+    }
+
+    return { pendingNotifications: pending };
   });
 
   const after = await tasksRepository.findById(taskId);
@@ -537,6 +616,8 @@ export async function updateStatus(
   await emitBestEffort(REALTIME_EVENTS.TASK_STATUS_CHANGED, after.projectId, ctx.actorId, payload, [
     projectRoom(after.projectId),
   ]);
+
+  await emitPendingNotifications(pendingNotifications, ctx.actorId);
 
   return toTaskDTO(after);
 }
@@ -575,20 +656,42 @@ export async function assign(
     );
   }
 
-  await prisma.$transaction(async (tx) => {
+  const { pendingNotifications } = await prisma.$transaction(async (tx) => {
     await tasksTx.addAssignee(tx, taskId, userId);
 
-    await tx.auditLog.create({
-      data: {
-        actorId: ctx.actorId,
-        entityType: 'TaskAssignee',
-        entityId: taskId,
-        action: 'CREATE',
-        oldValues: {} as Prisma.InputJsonObject,
-        newValues: { taskId, userId } as Prisma.InputJsonObject,
-        correlationId,
-      },
+    await recordTaskAudit(tx, {
+      actorId: ctx.actorId,
+      entityType: 'TaskAssignee',
+      entityId: taskId,
+      action: 'CREATE',
+      oldValues: {},
+      newValues: { taskId, userId },
+      correlationId,
     });
+
+    const actor = await tx.user.findUnique({
+      where: { id: ctx.actorId },
+      select: { fullName: true },
+    });
+    let pending: PendingNotificationEmit[] = [];
+    if (actor) {
+      pending = await createInTransaction(tx, ctx.actorId, [
+        {
+          userId,
+          type: 'TASK_ASSIGNED',
+          payload: {
+            projectId: task.projectId,
+            taskId,
+            taskTitle: task.title,
+            actorId: ctx.actorId,
+            actorName: actor.fullName,
+          },
+          dedupeKey: taskId,
+        },
+      ]);
+    }
+
+    return { pendingNotifications: pending };
   });
 
   const after = await tasksRepository.findById(taskId);
@@ -611,6 +714,8 @@ export async function assign(
     projectRoom(after.projectId),
     userRoom(userId),
   ]);
+
+  await emitPendingNotifications(pendingNotifications, ctx.actorId);
 
   return toTaskDTO(after);
 }
@@ -643,20 +748,42 @@ export async function unassign(
     throw new NotFoundError('User is not assigned to this task', ERROR_CODES.TASK_NOT_ASSIGNED);
   }
 
-  await prisma.$transaction(async (tx) => {
+  const { pendingNotifications } = await prisma.$transaction(async (tx) => {
     await tasksTx.removeAssignee(tx, taskId, userId);
 
-    await tx.auditLog.create({
-      data: {
-        actorId: ctx.actorId,
-        entityType: 'TaskAssignee',
-        entityId: taskId,
-        action: 'DELETE',
-        oldValues: { taskId, userId } as Prisma.InputJsonObject,
-        newValues: {} as Prisma.InputJsonObject,
-        correlationId,
-      },
+    await recordTaskAudit(tx, {
+      actorId: ctx.actorId,
+      entityType: 'TaskAssignee',
+      entityId: taskId,
+      action: 'DELETE',
+      oldValues: { taskId, userId },
+      newValues: {},
+      correlationId,
     });
+
+    const actor = await tx.user.findUnique({
+      where: { id: ctx.actorId },
+      select: { fullName: true },
+    });
+    let pending: PendingNotificationEmit[] = [];
+    if (actor) {
+      pending = await createInTransaction(tx, ctx.actorId, [
+        {
+          userId,
+          type: 'TASK_UNASSIGNED',
+          payload: {
+            projectId: task.projectId,
+            taskId,
+            taskTitle: task.title,
+            actorId: ctx.actorId,
+            actorName: actor.fullName,
+          },
+          dedupeKey: taskId,
+        },
+      ]);
+    }
+
+    return { pendingNotifications: pending };
   });
 
   const after = await tasksRepository.findById(taskId);
@@ -679,6 +806,8 @@ export async function unassign(
     projectRoom(after.projectId),
     userRoom(userId),
   ]);
+
+  await emitPendingNotifications(pendingNotifications, ctx.actorId);
 
   return toTaskDTO(after);
 }
@@ -716,20 +845,14 @@ export async function addSubtask(
   await prisma.$transaction(async (tx) => {
     await tasksTx.updateSubtasks(tx, taskId, next);
 
-    await tx.auditLog.create({
-      data: {
-        actorId: ctx.actorId,
-        entityType: 'Task',
-        entityId: taskId,
-        action: 'UPDATE',
-        oldValues: {
-          subtasks: current as unknown as Prisma.InputJsonValue,
-        } as Prisma.InputJsonObject,
-        newValues: {
-          subtasks: next as unknown as Prisma.InputJsonValue,
-        } as Prisma.InputJsonObject,
-        correlationId,
-      },
+    await recordTaskAudit(tx, {
+      actorId: ctx.actorId,
+      entityType: 'Task',
+      entityId: taskId,
+      action: 'UPDATE',
+      oldValues: { subtasks: current },
+      newValues: { subtasks: next },
+      correlationId,
     });
   });
 
@@ -806,20 +929,14 @@ export async function updateSubtask(
   await prisma.$transaction(async (tx) => {
     await tasksTx.updateSubtasks(tx, taskId, next);
 
-    await tx.auditLog.create({
-      data: {
-        actorId: ctx.actorId,
-        entityType: 'Task',
-        entityId: taskId,
-        action: 'UPDATE',
-        oldValues: {
-          subtasks: current as unknown as Prisma.InputJsonValue,
-        } as Prisma.InputJsonObject,
-        newValues: {
-          subtasks: next as unknown as Prisma.InputJsonValue,
-        } as Prisma.InputJsonObject,
-        correlationId,
-      },
+    await recordTaskAudit(tx, {
+      actorId: ctx.actorId,
+      entityType: 'Task',
+      entityId: taskId,
+      action: 'UPDATE',
+      oldValues: { subtasks: current },
+      newValues: { subtasks: next },
+      correlationId,
     });
   });
 

@@ -14,13 +14,13 @@
  *     author OR project `Manager` OR global `Administrator`.
  */
 
-import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
-import { prisma } from "../../core/db/prisma.js";
-import { AppError, NotFoundError } from "../../core/errors/AppError.js";
-import { ERROR_CODES } from "../../core/errors/codes.js";
-import type { GlobalRole } from "../../core/middleware/authorize.js";
-import type { ProjectRole } from "../projects/index.js";
+import { randomUUID } from 'node:crypto';
+import { prisma } from '../../core/db/prisma.js';
+import { auditWriter } from '../../core/audit/audit-writer.js';
+import { AppError, NotFoundError } from '../../core/errors/AppError.js';
+import { ERROR_CODES } from '../../core/errors/codes.js';
+import type { GlobalRole } from '../../core/middleware/authorize.js';
+import type { ProjectRole } from '../projects/index.js';
 import {
   COMMENT_EDIT_WINDOW_MS,
   type CommentDTO,
@@ -29,7 +29,7 @@ import {
   type CreateCommentInput,
   type ListCommentsQuery,
   type UpdateCommentInput,
-} from "./comments.types.js";
+} from './comments.types.js';
 import {
   create as repoCreate,
   filterExistingActiveUsers,
@@ -39,15 +39,12 @@ import {
   listByTask,
   loadTaskContext,
   update as repoUpdate,
-} from "./comments.repository.js";
-import { toCommentDTO, toCommentListDTO } from "./comments.mapper.js";
-import { normalizeMentionIds } from "./comments.mentions.parser.js";
-import {
-  emitCommentCreated,
-  emitCommentDeleted,
-  emitCommentUpdated,
-} from "./comments.events.js";
-import { noOpCommentNotificationHook } from "./comments.notifications.hook.js";
+} from './comments.repository.js';
+import { toCommentDTO, toCommentListDTO } from './comments.mapper.js';
+import { normalizeMentionIds } from './comments.mentions.parser.js';
+import { emitCommentCreated, emitCommentDeleted, emitCommentUpdated } from './comments.events.js';
+import { emitPendingNotifications } from '../notifications/notifications.service.js';
+import { commentNotificationHook } from './comments.notifications.hook.js';
 
 /**
  * Creates a comment on a task inside `prisma.$transaction`, validates mentions
@@ -68,27 +65,22 @@ export async function createComment(args: {
 }): Promise<CommentDTO> {
   const correlationId = args.correlationId ?? randomUUID();
 
-  const result = await prisma.$transaction(async (tx) => {
+  const transactionResult = await prisma.$transaction(async (tx) => {
     const task = await loadTaskContext(args.taskId, tx);
     if (!task || task.projectId !== args.projectId) {
-      throw new NotFoundError("Task not found", ERROR_CODES.TASK_NOT_FOUND);
+      throw new NotFoundError('Task not found', ERROR_CODES.TASK_NOT_FOUND);
     }
 
     const normalizedMentions = normalizeMentionIds(args.input.mentions);
 
     if (normalizedMentions.length > 0) {
       // Stage 1: verify all candidate user IDs exist and are active.
-      const existingActiveIds = await filterExistingActiveUsers(
-        normalizedMentions,
-        tx,
-      );
+      const existingActiveIds = await filterExistingActiveUsers(normalizedMentions, tx);
       const existingSet = new Set(existingActiveIds);
-      const invalidUserIds = normalizedMentions.filter(
-        (id) => !existingSet.has(id),
-      );
+      const invalidUserIds = normalizedMentions.filter((id) => !existingSet.has(id));
       if (invalidUserIds.length > 0) {
         throw new AppError(
-          "One or more mentioned users do not exist or are inactive",
+          'One or more mentioned users do not exist or are inactive',
           422,
           ERROR_CODES.MENTION_INVALID_USER,
           { invalidUserIds },
@@ -96,18 +88,12 @@ export async function createComment(args: {
       }
 
       // Stage 2: verify all active users are members of the target project.
-      const memberIds = await filterProjectMembers(
-        args.projectId,
-        existingActiveIds,
-        tx,
-      );
+      const memberIds = await filterProjectMembers(args.projectId, existingActiveIds, tx);
       const memberSet = new Set(memberIds);
-      const nonMemberUserIds = existingActiveIds.filter(
-        (id) => !memberSet.has(id),
-      );
+      const nonMemberUserIds = existingActiveIds.filter((id) => !memberSet.has(id));
       if (nonMemberUserIds.length > 0) {
         throw new AppError(
-          "One or more mentioned users are not project members",
+          'One or more mentioned users are not project members',
           422,
           ERROR_CODES.MENTION_NOT_PROJECT_MEMBER,
           { nonMemberUserIds },
@@ -131,38 +117,42 @@ export async function createComment(args: {
       projectId: task.projectId,
       authorId: comment.authorId,
       mentionedUserIds: normalizedMentions,
+      body: comment.body,
       tx,
     };
-    await noOpCommentNotificationHook(hookInput);
+    const pendingNotifications = await commentNotificationHook(hookInput);
 
-    await tx.auditLog.create({
-      data: {
-        actorId: args.actorId,
-        action: "CREATE",
-        entityType: "Comment",
-        entityId: comment.id,
-        correlationId,
-        oldValues: {} as Prisma.InputJsonObject,
-        newValues: {
-          body: comment.body,
-          mentions: normalizedMentions,
-          taskId: comment.taskId,
-        } as Prisma.InputJsonObject,
+    await auditWriter.record(tx, {
+      actorId: args.actorId,
+      action: 'CREATE',
+      entityType: 'Comment',
+      entityId: comment.id,
+      correlationId,
+      oldValues: {},
+      newValues: {
+        body: comment.body,
+        mentions: normalizedMentions,
+        taskId: comment.taskId,
       },
     });
 
-    return toCommentDTO(comment);
+    return {
+      dto: toCommentDTO(comment),
+      pendingNotifications,
+    };
   });
 
   await emitCommentCreated({
-    commentId: result.id,
-    taskId: result.taskId,
+    commentId: transactionResult.dto.id,
+    taskId: transactionResult.dto.taskId,
     projectId: args.projectId,
     actorId: args.actorId,
-    body: result.body,
+    body: transactionResult.dto.body,
   });
 
-  return result;
+  await emitPendingNotifications(transactionResult.pendingNotifications, args.actorId);
+
+  return transactionResult.dto;
 }
 
 /**
@@ -176,7 +166,7 @@ export async function listComments(args: {
 }): Promise<CommentListDTO> {
   const task = await loadTaskContext(args.taskId);
   if (!task) {
-    throw new NotFoundError("Task not found", ERROR_CODES.TASK_NOT_FOUND);
+    throw new NotFoundError('Task not found', ERROR_CODES.TASK_NOT_FOUND);
   }
 
   const { rows, total } = await listByTask(args.taskId, args.query);
@@ -188,13 +178,10 @@ export async function listComments(args: {
  *
  * @throws NotFoundError (`COMMENT_NOT_FOUND`) if comment is missing or belongs to another task.
  */
-export async function getComment(args: {
-  commentId: string;
-  taskId: string;
-}): Promise<CommentDTO> {
+export async function getComment(args: { commentId: string; taskId: string }): Promise<CommentDTO> {
   const comment = await findById(args.commentId);
   if (!comment || comment.taskId !== args.taskId) {
-    throw new NotFoundError("Comment not found", ERROR_CODES.COMMENT_NOT_FOUND);
+    throw new NotFoundError('Comment not found', ERROR_CODES.COMMENT_NOT_FOUND);
   }
 
   return toCommentDTO(comment);
@@ -226,24 +213,20 @@ export async function updateComment(args: {
   const result = await prisma.$transaction(async (tx) => {
     const comment = await findById(args.commentId, tx);
     if (!comment || comment.taskId !== args.taskId) {
-      throw new NotFoundError(
-        "Comment not found",
-        ERROR_CODES.COMMENT_NOT_FOUND,
-      );
+      throw new NotFoundError('Comment not found', ERROR_CODES.COMMENT_NOT_FOUND);
     }
 
     // Author check runs first: non-authors receive COMMENT_NOT_AUTHOR rather
     // than a misleading window-expired message. No Admin/Manager edit override.
     if (comment.authorId !== args.actorId) {
       throw new AppError(
-        "Only the comment author can edit this comment",
+        'Only the comment author can edit this comment',
         403,
         ERROR_CODES.COMMENT_NOT_AUTHOR,
       );
     }
 
-    const editableUntilMs =
-      comment.createdAt.getTime() + COMMENT_EDIT_WINDOW_MS;
+    const editableUntilMs = comment.createdAt.getTime() + COMMENT_EDIT_WINDOW_MS;
     if (Date.now() > editableUntilMs) {
       /**
        * 403 — temporal authorization expiry per FR-COMM-03 / BR-COL-02.
@@ -251,29 +234,23 @@ export async function updateComment(args: {
        * the 15-minute edit authorization window has closed.
        */
       throw new AppError(
-        "Edit window (15 minutes) has expired",
+        'Edit window (15 minutes) has expired',
         403,
         ERROR_CODES.COMMENT_EDIT_WINDOW_EXPIRED,
       );
     }
 
     const oldValues = { body: comment.body };
-    const updated = await repoUpdate(
-      comment.id,
-      { body: args.input.body },
-      tx,
-    );
+    const updated = await repoUpdate(comment.id, { body: args.input.body }, tx);
 
-    await tx.auditLog.create({
-      data: {
-        actorId: args.actorId,
-        action: "UPDATE",
-        entityType: "Comment",
-        entityId: comment.id,
-        correlationId,
-        oldValues: oldValues as Prisma.InputJsonObject,
-        newValues: { body: updated.body } as Prisma.InputJsonObject,
-      },
+    await auditWriter.record(tx, {
+      actorId: args.actorId,
+      action: 'UPDATE',
+      entityType: 'Comment',
+      entityId: comment.id,
+      correlationId,
+      oldValues,
+      newValues: { body: updated.body },
     });
 
     return toCommentDTO(updated);
@@ -318,18 +295,15 @@ export async function deleteComment(args: {
   await prisma.$transaction(async (tx) => {
     const comment = await findById(args.commentId, tx);
     if (!comment || comment.taskId !== args.taskId) {
-      throw new NotFoundError(
-        "Comment not found",
-        ERROR_CODES.COMMENT_NOT_FOUND,
-      );
+      throw new NotFoundError('Comment not found', ERROR_CODES.COMMENT_NOT_FOUND);
     }
 
     const isAuthor = comment.authorId === args.actorId;
-    const isManager = args.actorProjectRole === "Manager";
-    const isAdmin = args.actorGlobalRole === "Administrator";
+    const isManager = args.actorProjectRole === 'Manager';
+    const isAdmin = args.actorGlobalRole === 'Administrator';
     if (!isAuthor && !isManager && !isAdmin) {
       throw new AppError(
-        "Not authorized to delete this comment",
+        'Not authorized to delete this comment',
         403,
         ERROR_CODES.COMMENT_NOT_AUTHOR,
       );
@@ -343,16 +317,14 @@ export async function deleteComment(args: {
 
     await repoHardDelete(comment.id, tx);
 
-    await tx.auditLog.create({
-      data: {
-        actorId: args.actorId,
-        action: "DELETE",
-        entityType: "Comment",
-        entityId: comment.id,
-        correlationId,
-        oldValues: oldValues as Prisma.InputJsonObject,
-        newValues: {} as Prisma.InputJsonObject,
-      },
+    await auditWriter.record(tx, {
+      actorId: args.actorId,
+      action: 'DELETE',
+      entityType: 'Comment',
+      entityId: comment.id,
+      correlationId,
+      oldValues,
+      newValues: {},
     });
   });
 

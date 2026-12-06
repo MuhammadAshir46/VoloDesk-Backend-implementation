@@ -13,6 +13,10 @@
  * 4. TypeScript strict - discriminated unions, no `any`.
  */
 
+import type { EventName, EventPayload } from './event-schemas.js';
+
+export type { EventName, EventPayload };
+
 // ============================================================================
 // 1. DOMAIN ENUMS (Frozen per SRS v3.0 CA-01, CA-09, CA-13)
 // ============================================================================

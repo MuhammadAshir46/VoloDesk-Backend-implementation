@@ -3,8 +3,9 @@
  * @description Computes field-level `oldValues` / `newValues` audit diffs for Task updates.
  */
 
-import type { Task } from "@prisma/client";
-import type { UpdateTaskRequest } from "./tasks.validation.js";
+import type { Prisma, Task } from '@prisma/client';
+import type { UpdateTaskRequest } from './tasks.validation.js';
+import { auditWriter, type AuditInput } from '../../core/audit/audit-writer.js';
 
 /**
  * Audit diff payload containing camelCase API field names for changed values.
@@ -19,10 +20,7 @@ export interface TaskAuditDiff {
  * Uses camelCase API field names and ISO-8601 date serialization; returns `{}` for both
  * objects when no fields actually changed.
  */
-export function diffTaskUpdate(
-  before: Task,
-  after: UpdateTaskRequest,
-): TaskAuditDiff {
+export function diffTaskUpdate(before: Task, after: UpdateTaskRequest): TaskAuditDiff {
   const oldValues: Record<string, unknown> = {};
   const newValues: Record<string, unknown> = {};
 
@@ -31,10 +29,7 @@ export function diffTaskUpdate(
     newValues.title = after.title;
   }
 
-  if (
-    after.description !== undefined &&
-    after.description !== before.description
-  ) {
+  if (after.description !== undefined && after.description !== before.description) {
     oldValues.description = before.description;
     newValues.description = after.description;
   }
@@ -59,9 +54,7 @@ export function diffTaskUpdate(
   }
 
   if (after.startDate !== undefined) {
-    const beforeStart = before.startDate
-      ? before.startDate.toISOString()
-      : null;
+    const beforeStart = before.startDate ? before.startDate.toISOString() : null;
     const afterStart = after.startDate ? after.startDate.toISOString() : null;
     if (afterStart !== beforeStart) {
       oldValues.startDate = beforeStart;
@@ -78,4 +71,18 @@ export function diffTaskUpdate(
   }
 
   return { oldValues, newValues };
+}
+
+export type TaskAuditRecordInput = AuditInput;
+
+/**
+ * Records a task-module audit log entry within an active Prisma transaction
+ * using the centralized `AuditWriter` (mandates `tx`, sanitizes values,
+ * propagates errors so the caller's transaction rolls back).
+ */
+export async function recordTaskAudit(
+  tx: Prisma.TransactionClient,
+  input: TaskAuditRecordInput,
+): Promise<void> {
+  await auditWriter.record(tx, input);
 }

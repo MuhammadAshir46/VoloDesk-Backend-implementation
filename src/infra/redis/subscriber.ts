@@ -14,6 +14,7 @@ import {
   ServerToClientEvents,
 } from '../../../shared/socket.contract.js';
 import { RedisBusMessageSchema } from '../../realtime/bus-message.schema.js';
+import { EVENT_SCHEMAS, type EventName } from '../../../shared/event-schemas.js';
 
 export type TypedSocketServer = Server<ClientToServerEvents, ServerToClientEvents>;
 
@@ -47,6 +48,21 @@ export function handleBusMessage(raw: string, io: TypedSocketServer): void {
   }
 
   const { targetRoom, envelope } = result.data;
+
+  const eventSchema = EVENT_SCHEMAS[envelope.event as EventName];
+  if (!eventSchema) {
+    logger.warn({ event: envelope.event, targetRoom }, 'Unknown event name on rt:events — dropped');
+    return;
+  }
+
+  const payloadResult = eventSchema.safeParse(envelope.data);
+  if (!payloadResult.success) {
+    logger.warn(
+      { event: envelope.event, issues: payloadResult.error.issues, targetRoom },
+      'Invalid event payload on rt:events — dropped',
+    );
+    return;
+  }
 
   // Forward to the specific room (project or user) via Socket.IO
   (io.to(targetRoom).emit as unknown as (event: string, payload: unknown) => boolean)(

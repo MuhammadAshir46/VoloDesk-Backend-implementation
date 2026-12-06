@@ -9,27 +9,33 @@
  * A7 (ALL-CAPS priority default), A8 (archive semantic), and CA-12 (audit logging).
  */
 
-import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
-import { prisma } from "../../core/db/prisma.js";
-import { AppError } from "../../core/errors/AppError.js";
-import { ERROR_CODES } from "../../core/errors/codes.js";
-import { logger } from "../../core/logger/index.js";
-import type { PaginationMeta } from "../../core/responses/index.js";
+import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
+import { prisma } from '../../core/db/prisma.js';
+import { AppError } from '../../core/errors/AppError.js';
+import { ERROR_CODES } from '../../core/errors/codes.js';
+import { logger } from '../../core/logger/index.js';
+import type { PaginationMeta } from '../../core/responses/index.js';
+import {
+  createInTransaction,
+  emitPendingNotifications,
+  type CreateNotificationInput,
+  type PendingNotificationEmit,
+} from '../notifications/index.js';
 import {
   projectsRepository,
   type ListProjectsVisibility,
   type ProjectMemberWithUser,
   type ProjectRole,
   type ProjectWithCount,
-} from "./projects.repository.js";
+} from './projects.repository.js';
 import type {
   AddProjectMemberRequest,
   CreateProjectRequest,
   ListProjectsQuery,
   UpdateProjectRequest,
   UpdateProjectMemberRoleRequest,
-} from "./projects.schemas.js";
+} from './projects.schemas.js';
 
 export type { PaginationMeta };
 
@@ -119,8 +125,7 @@ function toProjectDTO(p: ProjectWithCount): ProjectDTO {
  * Transforms an internal `ProjectMemberWithUser` record into a public `ProjectMemberDTO`.
  */
 function toProjectMemberDTO(m: ProjectMemberWithUser): ProjectMemberDTO {
-  const role: ProjectRole =
-    m.role === "Manager" || m.role === "Viewer" ? m.role : "Contributor";
+  const role: ProjectRole = m.role === 'Manager' || m.role === 'Viewer' ? m.role : 'Contributor';
 
   return {
     projectId: m.projectId,
@@ -145,9 +150,9 @@ export async function list(
   ctx: ServiceContext,
 ): Promise<ListProjectsResult> {
   const visibility: ListProjectsVisibility =
-    ctx.actorGlobalRole === "Administrator"
-      ? { scope: "ALL" }
-      : { scope: "MEMBER_ONLY", userId: ctx.actorId };
+    ctx.actorGlobalRole === 'Administrator'
+      ? { scope: 'ALL' }
+      : { scope: 'MEMBER_ONLY', userId: ctx.actorId };
 
   const { rows, total } = await projectsRepository.list(
     {
@@ -180,7 +185,7 @@ export async function list(
 export async function getById(projectId: string): Promise<ProjectDTO> {
   const project = await projectsRepository.findById(projectId);
   if (!project) {
-    throw new AppError("Project not found", 404, ERROR_CODES.PROJECT_NOT_FOUND);
+    throw new AppError('Project not found', 404, ERROR_CODES.PROJECT_NOT_FOUND);
   }
   return toProjectDTO(project);
 }
@@ -197,7 +202,7 @@ export async function create(
 
   const createdProject = await prisma.$transaction(async (tx) => {
     // A4 — PM must be team member of teamId
-    if (ctx.actorGlobalRole === "Project Manager") {
+    if (ctx.actorGlobalRole === 'Project Manager') {
       const isTeamMember = await projectsRepository.findTeamMembership(
         input.teamId,
         ctx.actorId,
@@ -205,7 +210,7 @@ export async function create(
       );
       if (!isTeamMember) {
         throw new AppError(
-          "You must be a member of the team to create projects in it",
+          'You must be a member of the team to create projects in it',
           403,
           ERROR_CODES.AUTHZ_FORBIDDEN,
         );
@@ -218,7 +223,7 @@ export async function create(
       select: { id: true },
     });
     if (!team) {
-      throw new AppError("Team not found", 404, ERROR_CODES.TEAM_NOT_FOUND);
+      throw new AppError('Team not found', 404, ERROR_CODES.TEAM_NOT_FOUND);
     }
 
     // Create project — A7-priority-case: force all-caps default
@@ -227,7 +232,7 @@ export async function create(
         teamId: input.teamId,
         title: input.title,
         description: input.description ?? null,
-        priority: input.priority ?? "MEDIUM",
+        priority: input.priority ?? 'MEDIUM',
         startDate: input.startDate,
         endDate: input.endDate,
         deadline: input.deadline,
@@ -240,7 +245,7 @@ export async function create(
       {
         projectId: created.id,
         userId: ctx.actorId,
-        role: "Manager",
+        role: 'Manager',
       },
       tx,
     );
@@ -249,9 +254,9 @@ export async function create(
     await tx.auditLog.create({
       data: {
         actorId: ctx.actorId,
-        entityType: "Project",
+        entityType: 'Project',
         entityId: created.id,
-        action: "CREATE",
+        action: 'CREATE',
         oldValues: {},
         newValues: {
           id: created.id,
@@ -272,9 +277,9 @@ export async function create(
     await tx.auditLog.create({
       data: {
         actorId: ctx.actorId,
-        entityType: "ProjectMember",
+        entityType: 'ProjectMember',
         entityId: created.id,
-        action: "CREATE",
+        action: 'CREATE',
         oldValues: {},
         newValues: {
           projectId: created.id,
@@ -289,13 +294,9 @@ export async function create(
     if (!refreshed) {
       logger.error(
         { projectId: created.id, correlationId },
-        "Created project could not be reloaded inside transaction",
+        'Created project could not be reloaded inside transaction',
       );
-      throw new AppError(
-        "Failed to load created project",
-        500,
-        ERROR_CODES.INTERNAL_SERVER_ERROR,
-      );
+      throw new AppError('Failed to load created project', 500, ERROR_CODES.INTERNAL_SERVER_ERROR);
     }
 
     return refreshed;
@@ -318,11 +319,7 @@ export async function update(
   const updatedProject = await prisma.$transaction(async (tx) => {
     const before = await projectsRepository.findById(projectId, tx);
     if (!before) {
-      throw new AppError(
-        "Project not found",
-        404,
-        ERROR_CODES.PROJECT_NOT_FOUND,
-      );
+      throw new AppError('Project not found', 404, ERROR_CODES.PROJECT_NOT_FOUND);
     }
 
     const oldValues: Record<string, Prisma.InputJsonValue | null> = {};
@@ -342,10 +339,7 @@ export async function update(
       newValues.title = input.title;
       updatePayload.title = input.title;
     }
-    if (
-      input.description !== undefined &&
-      input.description !== before.description
-    ) {
+    if (input.description !== undefined && input.description !== before.description) {
       oldValues.description = before.description;
       newValues.description = input.description;
       updatePayload.description = input.description;
@@ -399,9 +393,9 @@ export async function update(
     await tx.auditLog.create({
       data: {
         actorId: ctx.actorId,
-        entityType: "Project",
+        entityType: 'Project',
         entityId: projectId,
-        action: "UPDATE",
+        action: 'UPDATE',
         oldValues: oldValues as Prisma.InputJsonObject,
         newValues: newValues as Prisma.InputJsonObject,
         correlationId,
@@ -412,13 +406,9 @@ export async function update(
     if (!refreshed) {
       logger.error(
         { projectId, correlationId },
-        "Updated project could not be reloaded inside transaction",
+        'Updated project could not be reloaded inside transaction',
       );
-      throw new AppError(
-        "Failed to load updated project",
-        500,
-        ERROR_CODES.INTERNAL_SERVER_ERROR,
-      );
+      throw new AppError('Failed to load updated project', 500, ERROR_CODES.INTERNAL_SERVER_ERROR);
     }
 
     return refreshed;
@@ -431,57 +421,78 @@ export async function update(
  * Soft deletes/archives a project by setting status to 'Archived' (A8).
  * Fails with 409 CONFLICT if the project is already archived.
  */
-export async function archive(
-  projectId: string,
-  ctx: ServiceContext,
-): Promise<ProjectDTO> {
+export async function archive(projectId: string, ctx: ServiceContext): Promise<ProjectDTO> {
   const correlationId = ctx.correlationId ?? randomUUID();
 
-  const archivedProject = await prisma.$transaction(async (tx) => {
-    const before = await projectsRepository.findById(projectId, tx);
-    if (!before) {
-      throw new AppError(
-        "Project not found",
-        404,
-        ERROR_CODES.PROJECT_NOT_FOUND,
-      );
-    }
-    if (before.status === "Archived") {
-      throw new AppError(
-        "Project is already archived",
-        409,
-        ERROR_CODES.CONFLICT,
-      );
-    }
+  const { project: archivedProject, pendingNotifications } = await prisma.$transaction(
+    async (tx) => {
+      const before = await projectsRepository.findById(projectId, tx);
+      if (!before) {
+        throw new AppError('Project not found', 404, ERROR_CODES.PROJECT_NOT_FOUND);
+      }
+      if (before.status === 'Archived') {
+        throw new AppError('Project is already archived', 409, ERROR_CODES.CONFLICT);
+      }
 
-    await projectsRepository.archive(projectId, tx);
+      await projectsRepository.archive(projectId, tx);
 
-    await tx.auditLog.create({
-      data: {
-        actorId: ctx.actorId,
-        entityType: "Project",
-        entityId: projectId,
-        action: "UPDATE",
-        oldValues: { status: before.status } as Prisma.InputJsonObject,
-        newValues: { status: "Archived" } as Prisma.InputJsonObject,
-        correlationId,
-      },
-    });
+      await tx.auditLog.create({
+        data: {
+          actorId: ctx.actorId,
+          entityType: 'Project',
+          entityId: projectId,
+          action: 'UPDATE',
+          oldValues: { status: before.status } as Prisma.InputJsonObject,
+          newValues: { status: 'Archived' } as Prisma.InputJsonObject,
+          correlationId,
+        },
+      });
 
-    const refreshed = await projectsRepository.findById(projectId, tx);
-    if (!refreshed) {
-      logger.error(
-        { projectId, correlationId },
-        "Archived project could not be reloaded inside transaction",
-      );
-      throw new AppError(
-        "Failed to load archived project",
-        500,
-        ERROR_CODES.INTERNAL_SERVER_ERROR,
-      );
-    }
-    return refreshed;
-  });
+      const refreshed = await projectsRepository.findById(projectId, tx);
+      if (!refreshed) {
+        logger.error(
+          { projectId, correlationId },
+          'Archived project could not be reloaded inside transaction',
+        );
+        throw new AppError(
+          'Failed to load archived project',
+          500,
+          ERROR_CODES.INTERNAL_SERVER_ERROR,
+        );
+      }
+
+      const [actor, memberRows] = await Promise.all([
+        tx.user.findUnique({
+          where: { id: ctx.actorId },
+          select: { fullName: true },
+        }),
+        tx.projectMember.findMany({
+          where: { projectId },
+          select: { userId: true },
+        }),
+      ]);
+
+      let pending: PendingNotificationEmit[] = [];
+      if (actor && memberRows.length > 0) {
+        const notificationInputs: CreateNotificationInput[] = memberRows.map((m) => ({
+          userId: m.userId,
+          type: 'PROJECT_ARCHIVED',
+          payload: {
+            projectId,
+            projectTitle: refreshed.title,
+            actorId: ctx.actorId,
+            actorName: actor.fullName,
+          },
+          dedupeKey: projectId,
+        }));
+        pending = await createInTransaction(tx, ctx.actorId, notificationInputs);
+      }
+
+      return { project: refreshed, pendingNotifications: pending };
+    },
+  );
+
+  await emitPendingNotifications(pendingNotifications, ctx.actorId);
 
   return toProjectDTO(archivedProject);
 }
@@ -490,12 +501,10 @@ export async function archive(
  * Lists all members of a project.
  * Authorization is enforced by `requireProjectMember` middleware at the controller layer.
  */
-export async function listMembers(
-  projectId: string,
-): Promise<ProjectMemberDTO[]> {
+export async function listMembers(projectId: string): Promise<ProjectMemberDTO[]> {
   const project = await projectsRepository.findById(projectId);
   if (!project) {
-    throw new AppError("Project not found", 404, ERROR_CODES.PROJECT_NOT_FOUND);
+    throw new AppError('Project not found', 404, ERROR_CODES.PROJECT_NOT_FOUND);
   }
   const members = await projectsRepository.listMembers(projectId);
   return members.map(toProjectMemberDTO);
@@ -512,14 +521,10 @@ export async function addMember(
 ): Promise<ProjectMemberDTO> {
   const correlationId = ctx.correlationId ?? randomUUID();
 
-  await prisma.$transaction(async (tx) => {
+  const { pendingNotifications } = await prisma.$transaction(async (tx) => {
     const project = await projectsRepository.findById(projectId, tx);
     if (!project) {
-      throw new AppError(
-        "Project not found",
-        404,
-        ERROR_CODES.PROJECT_NOT_FOUND,
-      );
+      throw new AppError('Project not found', 404, ERROR_CODES.PROJECT_NOT_FOUND);
     }
 
     const targetUser = await tx.user.findUnique({
@@ -528,25 +533,21 @@ export async function addMember(
     });
 
     if (!targetUser) {
-      throw new AppError("User not found", 404, ERROR_CODES.USER_NOT_FOUND);
+      throw new AppError('User not found', 404, ERROR_CODES.USER_NOT_FOUND);
     }
 
     if (!targetUser.isActive) {
       throw new AppError(
-        "Cannot add an inactive user to a project",
+        'Cannot add an inactive user to a project',
         422,
         ERROR_CODES.VALIDATION_ERROR,
       );
     }
 
-    const existing = await projectsRepository.findMember(
-      projectId,
-      input.userId,
-      tx,
-    );
+    const existing = await projectsRepository.findMember(projectId, input.userId, tx);
     if (existing) {
       throw new AppError(
-        "User is already a member of this project",
+        'User is already a member of this project',
         409,
         ERROR_CODES.PROJECT_MEMBER_ALREADY_EXISTS,
       );
@@ -564,9 +565,9 @@ export async function addMember(
     await tx.auditLog.create({
       data: {
         actorId: ctx.actorId,
-        entityType: "ProjectMember",
+        entityType: 'ProjectMember',
         entityId: projectId,
-        action: "CREATE",
+        action: 'CREATE',
         oldValues: {},
         newValues: {
           projectId: created.projectId,
@@ -576,6 +577,31 @@ export async function addMember(
         correlationId,
       },
     });
+
+    const actor = await tx.user.findUnique({
+      where: { id: ctx.actorId },
+      select: { fullName: true },
+    });
+
+    let pending: PendingNotificationEmit[] = [];
+    if (actor) {
+      pending = await createInTransaction(tx, ctx.actorId, [
+        {
+          userId: input.userId,
+          type: 'PROJECT_MEMBER_ADDED',
+          payload: {
+            projectId,
+            projectTitle: project.title,
+            role: input.role,
+            actorId: ctx.actorId,
+            actorName: actor.fullName,
+          },
+          dedupeKey: projectId,
+        },
+      ]);
+    }
+
+    return { pendingNotifications: pending };
   });
 
   const members = await projectsRepository.listMembers(projectId);
@@ -583,14 +609,16 @@ export async function addMember(
   if (!added) {
     logger.error(
       { projectId, userId: input.userId, correlationId },
-      "Added project member could not be reloaded after transaction commit",
+      'Added project member could not be reloaded after transaction commit',
     );
     throw new AppError(
-      "Failed to load newly added project member",
+      'Failed to load newly added project member',
       500,
       ERROR_CODES.INTERNAL_SERVER_ERROR,
     );
   }
+
+  await emitPendingNotifications(pendingNotifications, ctx.actorId);
 
   return toProjectMemberDTO(added);
 }
@@ -611,35 +639,23 @@ export async function removeMember(
 ): Promise<void> {
   const correlationId = ctx.correlationId ?? randomUUID();
 
-  await prisma.$transaction(async (tx) => {
+  const { pendingNotifications } = await prisma.$transaction(async (tx) => {
     const project = await projectsRepository.findById(projectId, tx);
     if (!project) {
-      throw new AppError(
-        "Project not found",
-        404,
-        ERROR_CODES.PROJECT_NOT_FOUND,
-      );
+      throw new AppError('Project not found', 404, ERROR_CODES.PROJECT_NOT_FOUND);
     }
 
-    const existing = await projectsRepository.findMember(
-      projectId,
-      userId,
-      tx,
-    );
+    const existing = await projectsRepository.findMember(projectId, userId, tx);
     if (!existing) {
-      throw new AppError(
-        "Project member not found",
-        404,
-        ERROR_CODES.PROJECT_MEMBER_NOT_FOUND,
-      );
+      throw new AppError('Project member not found', 404, ERROR_CODES.PROJECT_MEMBER_NOT_FOUND);
     }
 
     // D6 last-Manager guard
-    if (existing.role === "Manager") {
+    if (existing.role === 'Manager') {
       const managers = await projectsRepository.countManagers(projectId, tx);
       if (managers <= 1) {
         throw new AppError(
-          "Cannot remove the last Manager from the project.",
+          'Cannot remove the last Manager from the project.',
           403,
           ERROR_CODES.AUTHZ_FORBIDDEN,
         );
@@ -651,9 +667,9 @@ export async function removeMember(
     await tx.auditLog.create({
       data: {
         actorId: ctx.actorId,
-        entityType: "ProjectMember",
+        entityType: 'ProjectMember',
         entityId: projectId,
-        action: "DELETE",
+        action: 'DELETE',
         oldValues: {
           projectId,
           userId,
@@ -663,7 +679,34 @@ export async function removeMember(
         correlationId,
       },
     });
+
+    const actor = await tx.user.findUnique({
+      where: { id: ctx.actorId },
+      select: { fullName: true },
+    });
+
+    let pending: PendingNotificationEmit[] = [];
+    if (actor) {
+      pending = await createInTransaction(tx, ctx.actorId, [
+        {
+          userId,
+          type: 'PROJECT_MEMBER_REMOVED',
+          payload: {
+            projectId,
+            projectTitle: project.title,
+            oldRole: existing.role,
+            actorId: ctx.actorId,
+            actorName: actor.fullName,
+          },
+          dedupeKey: projectId,
+        },
+      ]);
+    }
+
+    return { pendingNotifications: pending };
   });
+
+  await emitPendingNotifications(pendingNotifications, ctx.actorId);
 }
 
 /**
@@ -683,39 +726,27 @@ export async function updateMemberRole(
 ): Promise<ProjectMemberDTO> {
   const correlationId = ctx.correlationId ?? randomUUID();
 
-  await prisma.$transaction(async (tx) => {
+  const { pendingNotifications } = await prisma.$transaction(async (tx) => {
     const project = await projectsRepository.findById(projectId, tx);
     if (!project) {
-      throw new AppError(
-        "Project not found",
-        404,
-        ERROR_CODES.PROJECT_NOT_FOUND,
-      );
+      throw new AppError('Project not found', 404, ERROR_CODES.PROJECT_NOT_FOUND);
     }
 
-    const existing = await projectsRepository.findMember(
-      projectId,
-      userId,
-      tx,
-    );
+    const existing = await projectsRepository.findMember(projectId, userId, tx);
     if (!existing) {
-      throw new AppError(
-        "Project member not found",
-        404,
-        ERROR_CODES.PROJECT_MEMBER_NOT_FOUND,
-      );
+      throw new AppError('Project member not found', 404, ERROR_CODES.PROJECT_MEMBER_NOT_FOUND);
     }
 
     if (existing.role === input.role) {
-      return;
+      return { pendingNotifications: [] as PendingNotificationEmit[] };
     }
 
     // D6 last-Manager guard
-    if (existing.role === "Manager" && input.role !== "Manager") {
+    if (existing.role === 'Manager' && input.role !== 'Manager') {
       const managers = await projectsRepository.countManagers(projectId, tx);
       if (managers <= 1) {
         throw new AppError(
-          "Cannot demote the last Manager of the project.",
+          'Cannot demote the last Manager of the project.',
           403,
           ERROR_CODES.AUTHZ_FORBIDDEN,
         );
@@ -727,9 +758,9 @@ export async function updateMemberRole(
     await tx.auditLog.create({
       data: {
         actorId: ctx.actorId,
-        entityType: "ProjectMember",
+        entityType: 'ProjectMember',
         entityId: projectId,
-        action: "UPDATE",
+        action: 'UPDATE',
         oldValues: {
           projectId,
           userId,
@@ -743,6 +774,32 @@ export async function updateMemberRole(
         correlationId,
       },
     });
+
+    const actor = await tx.user.findUnique({
+      where: { id: ctx.actorId },
+      select: { fullName: true },
+    });
+
+    let pending: PendingNotificationEmit[] = [];
+    if (actor) {
+      pending = await createInTransaction(tx, ctx.actorId, [
+        {
+          userId,
+          type: 'PROJECT_MEMBER_ROLE_UPDATED',
+          payload: {
+            projectId,
+            projectTitle: project.title,
+            oldRole: existing.role,
+            newRole: input.role,
+            actorId: ctx.actorId,
+            actorName: actor.fullName,
+          },
+          dedupeKey: projectId,
+        },
+      ]);
+    }
+
+    return { pendingNotifications: pending };
   });
 
   const members = await projectsRepository.listMembers(projectId);
@@ -750,14 +807,16 @@ export async function updateMemberRole(
   if (!row) {
     logger.error(
       { projectId, userId, correlationId },
-      "Updated project member could not be reloaded after transaction commit",
+      'Updated project member could not be reloaded after transaction commit',
     );
     throw new AppError(
-      "Failed to load updated project member",
+      'Failed to load updated project member',
       500,
       ERROR_CODES.INTERNAL_SERVER_ERROR,
     );
   }
+
+  await emitPendingNotifications(pendingNotifications, ctx.actorId);
 
   return toProjectMemberDTO(row);
 }
@@ -765,12 +824,10 @@ export async function updateMemberRole(
 /**
  * Retrieves progress metrics (tasks counts and completion percentage) for a project.
  */
-export async function getProgress(
-  projectId: string,
-): Promise<ProjectProgressDTO> {
+export async function getProgress(projectId: string): Promise<ProjectProgressDTO> {
   const project = await projectsRepository.findById(projectId);
   if (!project) {
-    throw new AppError("Project not found", 404, ERROR_CODES.PROJECT_NOT_FOUND);
+    throw new AppError('Project not found', 404, ERROR_CODES.PROJECT_NOT_FOUND);
   }
   return projectsRepository.getProgressData(projectId);
 }

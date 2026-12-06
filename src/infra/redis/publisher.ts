@@ -24,6 +24,223 @@ import {
   RealtimeEventEnvelope,
   RedisBusMessage,
 } from '../../../shared/socket.contract.js';
+import { EVENT_SCHEMAS } from '../../../shared/event-schemas.js';
+
+type BuildEnvelopeResult =
+  { ok: true; envelope: RealtimeEventEnvelope } | { ok: false; reason: string; issues?: unknown };
+
+function buildValidatedEnvelope(
+  eventId: string,
+  event: RealtimeEventName,
+  timestamp: string,
+  actorId: string,
+  projectId: string | undefined,
+  data: unknown,
+): BuildEnvelopeResult {
+  if (!Object.prototype.hasOwnProperty.call(EVENT_SCHEMAS, event)) {
+    return { ok: false, reason: 'Unknown event name — refusing to publish' };
+  }
+
+  if (event === 'notification.created') {
+    const parsed = EVENT_SCHEMAS[event].safeParse(data);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        reason: 'Realtime event payload failed schema validation — refusing to publish',
+        issues: parsed.error.issues,
+      };
+    }
+    return {
+      ok: true,
+      envelope: {
+        eventId,
+        event,
+        timestamp,
+        actorId,
+        ...(projectId ? { projectId } : {}),
+        data: parsed.data,
+      },
+    };
+  }
+
+  if (!projectId) {
+    return {
+      ok: false,
+      reason: 'projectId is required for project-scoped realtime events — refusing to publish',
+    };
+  }
+
+  switch (event) {
+    case 'task.created': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'task.updated': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'task.status_changed': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'task.assigned': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'task.deleted': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'comment.created': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'comment.updated': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'comment.deleted': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'project.updated': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'risk.detected': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'risk.updated': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+    case 'membership.changed': {
+      const parsed = EVENT_SCHEMAS[event].safeParse(data);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'Realtime event payload failed schema validation — refusing to publish',
+          issues: parsed.error.issues,
+        };
+      }
+      return {
+        ok: true,
+        envelope: { eventId, event, timestamp, actorId, projectId, data: parsed.data },
+      };
+    }
+  }
+}
 
 /**
  * Builds the standard envelope (§7.1) and publishes a RedisBusMessage to Redis
@@ -35,7 +252,7 @@ import {
  * @param data Event-specific payload data
  * @param targetRooms List of project (`project:${id}`) or user (`user:${id}`) rooms
  * @param clientOverride Optional Redis publisher client override (for testing/DI)
- * @returns boolean true if published successfully, false if publishing failed
+ * @returns boolean true if published successfully, false if validation or publishing failed
  */
 export async function publishRealtime<T = unknown>(
   event: RealtimeEventName,
@@ -46,14 +263,24 @@ export async function publishRealtime<T = unknown>(
   clientOverride?: Redis,
 ): Promise<boolean> {
   const client = clientOverride ?? redisLifecycle.getPublisher();
-  const envelope = {
-    eventId: randomUUID(),
+  const built = buildValidatedEnvelope(
+    randomUUID(),
     event,
-    timestamp: new Date().toISOString(),
+    new Date().toISOString(),
     actorId,
-    ...(projectId ? { projectId } : {}),
+    projectId,
     data,
-  } as unknown as RealtimeEventEnvelope;
+  );
+
+  if (!built.ok) {
+    logger.warn(
+      { event, ...(built.issues !== undefined ? { issues: built.issues } : {}), targetRooms },
+      built.reason,
+    );
+    return false;
+  }
+
+  const { envelope } = built;
 
   try {
     for (const targetRoom of targetRooms) {

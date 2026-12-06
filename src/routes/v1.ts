@@ -7,6 +7,7 @@ import { projectsRouter } from '../modules/projects/index.js';
 import { tasksRouter } from '../modules/tasks/index.js';
 import { kanbanRouter } from '../modules/kanban/index.js';
 import { commentsRouter } from '../modules/comments/index.js';
+import { notificationsRouter } from '../modules/notifications/notifications.routes.js';
 
 export const v1Router = Router();
 
@@ -41,6 +42,7 @@ v1Router.use(kanbanRouter);
 v1Router.use('/tasks/:taskId/comments', commentsRouter);
 // Phase 7: /comments
 // Phase 8: /notifications
+v1Router.use('/notifications', notificationsRouter);
 // Phase 9: /attachments
 // Phase 10: /analytics
 // Phase 11: /audit
