@@ -1,0 +1,68 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --v-primary: #7964db;
+    --v-primary-hover: #5b47b7;
+    --v-primary-soft: #ede9fe;
+    --v-coral: #f58b83;
+    --v-canvas: #f7f5fc;
+    --v-white: #ffffff;
+    --v-surface: #f8fafc;
+    --v-border: #e2e8f0;
+    --v-muted: #64748b;
+    --v-text: #172033;
+    --v-success: #16a34a;
+    --v-warning: #f59e0b;
+    --v-danger: #dc2626;
+    --v-info: #2563eb;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    font-family:
+      'Inter',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--v-text);
+    background-color: var(--v-canvas);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--v-primary-soft);
+    color: var(--v-text);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--v-primary);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
