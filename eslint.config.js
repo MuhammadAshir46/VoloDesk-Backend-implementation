@@ -1,6 +1,16 @@
 import eslint from '@eslint/js';
 
 export default [
+  {
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      'coverage/**',
+      'prisma/migrations/**',
+      '.github/**',
+      'frontend/.github/**',
+    ],
+  },
   eslint.configs.recommended,
   {
     languageOptions: {
@@ -17,12 +27,15 @@ export default [
       },
     },
     rules: {
-      'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      'no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+        },
+      ],
       'no-console': ['warn', { allow: ['warn', 'error', 'info'] }],
       'no-debugger': 'error',
     },
-  },
-  {
-    ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'prisma/migrations/**'],
   },
 ];

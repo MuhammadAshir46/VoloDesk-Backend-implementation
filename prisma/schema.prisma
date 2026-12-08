@@ -37,7 +37,8 @@ model User {
   taskAssignments     TaskAssignee[]
   comments            Comment[]
   commentMentions     CommentMention[]
-  attachments         Attachment[]
+  uploadedAttachments Attachment[]     @relation("AttachmentUploader")
+  deletedAttachments  Attachment[]     @relation("AttachmentDeletedBy")
   notifications       Notification[]
   auditLogs           AuditLog[]       @relation("AuditActor")
   assignedMemberships TeamMember[]     @relation("TeamMemberAssignedBy")
@@ -209,19 +210,22 @@ model CommentMention {
 }
 
 model Attachment {
-  id               String   @id @default(uuid()) @db.Uuid
-  taskId           String?  @map("task_id") @db.Uuid
-  commentId        String?  @map("comment_id") @db.Uuid
-  storageKey       String   @map("storage_key") @db.VarChar(512)
-  mimeType         String   @map("mime_type") @db.VarChar(100)
-  fileSize         BigInt   @map("file_size")
-  originalFilename String   @map("original_filename") @db.VarChar(255)
-  uploadedBy       String   @map("uploaded_by") @db.Uuid
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id               String    @id @default(uuid()) @db.Uuid
+  taskId           String?   @map("task_id") @db.Uuid
+  commentId        String?   @map("comment_id") @db.Uuid
+  storageKey       String    @map("storage_key") @db.VarChar(512)
+  mimeType         String    @map("mime_type") @db.VarChar(100)
+  fileSize         BigInt    @map("file_size")
+  originalFilename String    @map("original_filename") @db.VarChar(255)
+  uploadedBy       String    @map("uploaded_by") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6) // DEC-922
+  deletedBy        String?   @map("deleted_by") @db.Uuid           // DEC-922 (Issue 5)
 
-  task    Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  comment Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
-  uploader User    @relation(fields: [uploadedBy], references: [id], onDelete: Cascade)
+  task     Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  comment  Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  uploader User     @relation("AttachmentUploader", fields: [uploadedBy], references: [id], onDelete: Cascade)
+  deleter  User?    @relation("AttachmentDeletedBy", fields: [deletedBy], references: [id], onDelete: SetNull)
 
   @@map("attachments")
   @@index([taskId])
