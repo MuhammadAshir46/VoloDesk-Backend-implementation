@@ -42,8 +42,9 @@ import type {
 export const taskKeys = {
   all: ['tasks'] as const,
   detail: (taskId: string) => [...taskKeys.all, 'detail', taskId] as const,
-  dependencies: (taskId: string) =>
-    [...taskKeys.detail(taskId), 'dependencies'] as const,
+  dependencies: (taskId: string) => [...taskKeys.detail(taskId), 'dependencies'] as const,
+  // Phase 7 readiness: comment.created / comment.updated / comment.deleted invalidate taskKeys.comments(taskId)
+  comments: (taskId: string) => [...taskKeys.detail(taskId), 'comments'] as const,
 };
 
 const VALID_TASK_STATUSES = new Set<TaskStatus>(['TODO', 'IN_PROGRESS', 'DONE']);
@@ -142,33 +143,16 @@ interface OptimisticTaskContext {
 
 export interface TaskMutations {
   createTask: UseMutationResult<ProjectTask, unknown, CreateTaskRequest>;
-  updateTask: UseMutationResult<
-    ProjectTask,
-    unknown,
-    { taskId: string; body: UpdateTaskRequest }
-  >;
+  updateTask: UseMutationResult<ProjectTask, unknown, { taskId: string; body: UpdateTaskRequest }>;
   updateTaskStatus: UseMutationResult<
     ProjectTask,
     unknown,
     { taskId: string; status: TaskStatus },
     OptimisticTaskContext
   >;
-  deleteTask: UseMutationResult<
-    void,
-    unknown,
-    { taskId: string },
-    OptimisticTaskContext
-  >;
-  assignUser: UseMutationResult<
-    ProjectTask,
-    unknown,
-    { taskId: string; userId: string }
-  >;
-  unassignUser: UseMutationResult<
-    ProjectTask,
-    unknown,
-    { taskId: string; userId: string }
-  >;
+  deleteTask: UseMutationResult<void, unknown, { taskId: string }, OptimisticTaskContext>;
+  assignUser: UseMutationResult<ProjectTask, unknown, { taskId: string; userId: string }>;
+  unassignUser: UseMutationResult<ProjectTask, unknown, { taskId: string; userId: string }>;
   addSubtask: UseMutationResult<
     ProjectTask,
     unknown,
@@ -189,9 +173,7 @@ export function useTaskMutations(projectId: string): TaskMutations {
   const resolveProjectId = (taskId?: string): string => {
     if (projectId) return projectId;
     if (taskId) {
-      const cachedTask = queryClient.getQueryData<ProjectTask>(
-        taskKeys.detail(taskId),
-      );
+      const cachedTask = queryClient.getQueryData<ProjectTask>(taskKeys.detail(taskId));
       if (cachedTask?.projectId) return cachedTask.projectId;
       const listEntries = queryClient.getQueriesData<TaskListCacheEntry>({
         queryKey: projectKeys.details(),
@@ -233,11 +215,7 @@ export function useTaskMutations(projectId: string): TaskMutations {
     await Promise.all(invalidations);
   };
 
-  const createTaskMutation = useMutation<
-    ProjectTask,
-    unknown,
-    CreateTaskRequest
-  >({
+  const createTaskMutation = useMutation<ProjectTask, unknown, CreateTaskRequest>({
     mutationFn: (body) => createTask(projectId, body),
     onSuccess: async (created) => {
       queryClient.setQueryData(taskKeys.detail(created.id), created);
@@ -293,10 +271,7 @@ export function useTaskMutations(projectId: string): TaskMutations {
       const applyStatus = (task: ProjectTask): ProjectTask => ({
         ...task,
         status,
-        completedAt:
-          status === 'DONE'
-            ? task.completedAt ?? new Date().toISOString()
-            : null,
+        completedAt: status === 'DONE' ? (task.completedAt ?? new Date().toISOString()) : null,
       });
 
       if (prevDetail) {
@@ -315,10 +290,7 @@ export function useTaskMutations(projectId: string): TaskMutations {
     },
     onError: (err, variables, context) => {
       if (context?.prevDetail !== undefined) {
-        queryClient.setQueryData(
-          taskKeys.detail(variables.taskId),
-          context.prevDetail,
-        );
+        queryClient.setQueryData(taskKeys.detail(variables.taskId), context.prevDetail);
       }
       if (context?.prevLists) {
         for (const [key, entry] of context.prevLists) {
@@ -336,12 +308,7 @@ export function useTaskMutations(projectId: string): TaskMutations {
     },
   });
 
-  const deleteTaskMutation = useMutation<
-    void,
-    unknown,
-    { taskId: string },
-    OptimisticTaskContext
-  >({
+  const deleteTaskMutation = useMutation<void, unknown, { taskId: string }, OptimisticTaskContext>({
     mutationFn: ({ taskId }) => deleteTask(taskId),
     onMutate: async ({ taskId }) => {
       const detailKey = taskKeys.detail(taskId);
@@ -376,10 +343,7 @@ export function useTaskMutations(projectId: string): TaskMutations {
     },
     onError: (err, variables, context) => {
       if (context?.prevDetail !== undefined) {
-        queryClient.setQueryData(
-          taskKeys.detail(variables.taskId),
-          context.prevDetail,
-        );
+        queryClient.setQueryData(taskKeys.detail(variables.taskId), context.prevDetail);
       }
       if (context?.prevLists) {
         for (const [key, entry] of context.prevLists) {
@@ -405,11 +369,7 @@ export function useTaskMutations(projectId: string): TaskMutations {
     },
   });
 
-  const assignUserMutation = useMutation<
-    ProjectTask,
-    unknown,
-    { taskId: string; userId: string }
-  >({
+  const assignUserMutation = useMutation<ProjectTask, unknown, { taskId: string; userId: string }>({
     mutationFn: ({ taskId, userId }) => assignUser(taskId, { userId }),
     onSuccess: async (updated) => {
       queryClient.setQueryData(taskKeys.detail(updated.id), updated);
@@ -451,8 +411,7 @@ export function useTaskMutations(projectId: string): TaskMutations {
     unknown,
     { taskId: string; title: string; done?: boolean }
   >({
-    mutationFn: ({ taskId, title, done }) =>
-      addSubtask(taskId, { title, done }),
+    mutationFn: ({ taskId, title, done }) => addSubtask(taskId, { title, done }),
     onSuccess: async (updated) => {
       queryClient.setQueryData(taskKeys.detail(updated.id), updated);
       await invalidateProjectTaskViews(updated.id);
@@ -495,10 +454,7 @@ export function useTaskMutations(projectId: string): TaskMutations {
     },
     onError: (err, variables, context) => {
       if (context?.prevDetail !== undefined) {
-        queryClient.setQueryData(
-          taskKeys.detail(variables.taskId),
-          context.prevDetail,
-        );
+        queryClient.setQueryData(taskKeys.detail(variables.taskId), context.prevDetail);
       }
       handleTaskMutationError(err, 'Failed to update subtask');
     },

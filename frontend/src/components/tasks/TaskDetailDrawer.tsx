@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { PriorityBadge } from '@/components/common/PriorityBadge';
 import { TaskStatusBadge } from '@/components/common/TaskStatusBadge';
 import { useRightDrawer } from '@/components/layout/RightDrawer';
+import { CommentSection } from '@/components/tasks/CommentSection';
 import { DependencyList } from '@/components/tasks/DependencyList';
 import { EditTaskDialog } from '@/components/tasks/EditTaskDialog';
 import { TaskAssigneeAvatarGroup } from '@/components/tasks/TaskAssigneeAvatarGroup';
@@ -121,11 +122,7 @@ function CollapsibleSection({
   );
 }
 
-export function TaskDetailDrawer({
-  taskId,
-  projectId,
-  initialSection,
-}: TaskDetailDrawerProps) {
+export function TaskDetailDrawer({ taskId, projectId, initialSection }: TaskDetailDrawerProps) {
   const queryClient = useQueryClient();
   const { open: openDrawer, close: closeDrawer } = useRightDrawer();
   const { user } = useAuth();
@@ -138,9 +135,7 @@ export function TaskDetailDrawer({
   const [editOpen, setEditOpen] = React.useState(false);
   const [assigneePickerOpen, setAssigneePickerOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
-  const [dependenciesOpen, setDependenciesOpen] = React.useState(
-    initialSection === 'dependencies',
-  );
+  const [dependenciesOpen, setDependenciesOpen] = React.useState(initialSection === 'dependencies');
 
   const dependenciesSectionRef = React.useRef<HTMLElement | null>(null);
   const scrolledSectionRef = React.useRef<string | null>(null);
@@ -182,11 +177,7 @@ export function TaskDetailDrawer({
 
   if (taskQuery.isLoading && !taskQuery.data) {
     return (
-      <div
-        className="space-y-5"
-        aria-busy="true"
-        aria-label="Loading task details"
-      >
+      <div className="space-y-5" aria-busy="true" aria-label="Loading task details">
         <div className="space-y-2.5">
           <SkeletonLine width="w-3/4" height="h-6" />
           <div className="flex items-center gap-2">
@@ -202,10 +193,8 @@ export function TaskDetailDrawer({
   }
 
   if (taskQuery.isError || !taskQuery.data) {
-    const apiErr =
-      taskQuery.error instanceof ApiClientError ? taskQuery.error : null;
-    const isNotFound =
-      apiErr?.status === 404 || apiErr?.code === 'TASK_NOT_FOUND';
+    const apiErr = taskQuery.error instanceof ApiClientError ? taskQuery.error : null;
+    const isNotFound = apiErr?.status === 404 || apiErr?.code === 'TASK_NOT_FOUND';
 
     return (
       <div
@@ -242,9 +231,7 @@ export function TaskDetailDrawer({
 
   const task = taskQuery.data;
   const members = membersQuery.data ?? [];
-  const memberNameMap = new Map(
-    members.map((m) => [m.userId, m.user.fullName]),
-  );
+  const memberNameMap = new Map(members.map((m) => [m.userId, m.user.fullName]));
 
   const handleStatusChange = (nextStatus: TaskStatus) => {
     if (!canChangeStatus || isArchived || nextStatus === task.status) return;
@@ -270,9 +257,7 @@ export function TaskDetailDrawer({
 
       {/* Header */}
       <div className="space-y-3">
-        <h2 className="break-words text-lg font-semibold leading-6 text-text">
-          {task.title}
-        </h2>
+        <h2 className="break-words text-lg font-semibold leading-6 text-text">{task.title}</h2>
 
         <div className="flex flex-wrap items-center gap-2">
           <TaskStatusBadge status={task.status} size="md" />
@@ -287,9 +272,7 @@ export function TaskDetailDrawer({
                   aria-label="Task status"
                   value={task.status}
                   disabled={isArchived || updateTaskStatus.isPending}
-                  onChange={(e) =>
-                    handleStatusChange(e.target.value as TaskStatus)
-                  }
+                  onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
                   options={STATUS_OPTIONS}
                   className="h-9 text-[13px]"
                 />
@@ -339,68 +322,44 @@ export function TaskDetailDrawer({
       <CollapsibleSection title="Details" defaultOpen={true}>
         <div className="space-y-4">
           <div className="space-y-1">
-            <h3 className="text-xs font-medium uppercase tracking-wide text-muted">
-              Description
-            </h3>
+            <h3 className="text-xs font-medium uppercase tracking-wide text-muted">Description</h3>
             {task.description ? (
               <p className="whitespace-pre-wrap text-sm leading-relaxed text-text">
                 {task.description}
               </p>
             ) : (
-              <p className="text-sm italic text-muted">
-                No description provided
-              </p>
+              <p className="text-sm italic text-muted">No description provided</p>
             )}
           </div>
 
           <dl className="grid grid-cols-2 gap-3 text-sm">
             <div className="space-y-0.5">
-              <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-                Start date
-              </dt>
-              <dd className="font-medium text-text tabular-nums">
-                {formatDate(task.startDate)}
-              </dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted">Start date</dt>
+              <dd className="font-medium text-text tabular-nums">{formatDate(task.startDate)}</dd>
             </div>
             <div className="space-y-0.5">
-              <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-                Due date
-              </dt>
-              <dd className="font-medium text-text tabular-nums">
-                {formatDate(task.dueDate)}
-              </dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted">Due date</dt>
+              <dd className="font-medium text-text tabular-nums">{formatDate(task.dueDate)}</dd>
             </div>
             <div className="space-y-0.5">
               <dt className="text-xs font-medium uppercase tracking-wide text-muted">
                 Estimated effort
               </dt>
-              <dd className="font-medium text-text tabular-nums">
-                {task.estimatedEffort} hrs
-              </dd>
+              <dd className="font-medium text-text tabular-nums">{task.estimatedEffort} hrs</dd>
             </div>
             <div className="space-y-0.5">
               <dt className="text-xs font-medium uppercase tracking-wide text-muted">
                 Completed at
               </dt>
-              <dd className="font-medium text-text tabular-nums">
-                {formatDate(task.completedAt)}
-              </dd>
+              <dd className="font-medium text-text tabular-nums">{formatDate(task.completedAt)}</dd>
             </div>
             <div className="space-y-0.5">
-              <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-                Created
-              </dt>
-              <dd className="font-medium text-text tabular-nums">
-                {formatDate(task.createdAt)}
-              </dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted">Created</dt>
+              <dd className="font-medium text-text tabular-nums">{formatDate(task.createdAt)}</dd>
             </div>
             <div className="space-y-0.5">
-              <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-                Updated
-              </dt>
-              <dd className="font-medium text-text tabular-nums">
-                {formatDate(task.updatedAt)}
-              </dd>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted">Updated</dt>
+              <dd className="font-medium text-text tabular-nums">{formatDate(task.updatedAt)}</dd>
             </div>
           </dl>
 
@@ -410,10 +369,7 @@ export function TaskDetailDrawer({
                 Assignees
               </span>
               {canAssignTask && (
-                <Tooltip
-                  content="This project is archived."
-                  disabled={!isArchived}
-                >
+                <Tooltip content="This project is archived." disabled={!isArchived}>
                   <span className="inline-flex">
                     <Button
                       type="button"
@@ -452,10 +408,7 @@ export function TaskDetailDrawer({
       </CollapsibleSection>
 
       {/* Subtasks section */}
-      <CollapsibleSection
-        title={`Subtasks (${task.subtasks.length})`}
-        defaultOpen={true}
-      >
+      <CollapsibleSection title={`Subtasks (${task.subtasks.length})`} defaultOpen={true}>
         <TaskSubtaskList
           taskId={task.id}
           projectId={projectId}
@@ -481,10 +434,7 @@ export function TaskDetailDrawer({
                   : 'border-border bg-surface text-muted',
               )}
             >
-              (
-              {dependenciesQuery.data.blockedBy.length +
-                dependenciesQuery.data.blocks.length}
-              )
+              ({dependenciesQuery.data.blockedBy.length + dependenciesQuery.data.blocks.length})
             </span>
           ) : null
         }
@@ -501,26 +451,24 @@ export function TaskDetailDrawer({
           onSelectTask={(nextTaskId, nextTitle) => {
             openDrawer(
               nextTaskId,
-              <TaskDetailDrawer
-                key={nextTaskId}
-                taskId={nextTaskId}
-                projectId={projectId}
-              />,
+              <TaskDetailDrawer key={nextTaskId} taskId={nextTaskId} projectId={projectId} />,
               nextTitle,
             );
           }}
         />
       </CollapsibleSection>
 
-      {/* Comments placeholder (Phase 6) */}
-      <CollapsibleSection title="Comments" defaultOpen={false}>
-        <div className="flex items-start gap-2 rounded-input border border-border bg-surface p-3 text-xs text-muted">
-          <MessageSquare
-            className="mt-0.5 h-3.5 w-3.5 shrink-0"
-            aria-hidden="true"
-          />
-          <span>Comments arrive in Phase 6.</span>
-        </div>
+      {/* Comments section (Chunk 6.1-A) */}
+      <CollapsibleSection
+        title="Comments"
+        icon={<MessageSquare className="h-4 w-4 text-muted" aria-hidden="true" />}
+        defaultOpen={true}
+      >
+        {/* Phase 7: comment.created / comment.updated /
+            comment.deleted events on the project room will
+            invalidate taskKeys.comments(taskId) -> this section
+            auto-refreshes. No drawer-level socket listener needed. */}
+        <CommentSection taskId={task.id} projectId={projectId} isArchived={isArchived} />
       </CollapsibleSection>
 
       {/* Activity placeholder (Phase 6+ / TASK-09) */}
@@ -553,8 +501,8 @@ export function TaskDetailDrawer({
           title="Delete task?"
           description={
             <span>
-              This will permanently delete <strong>{task.title}</strong> and its
-              subtasks. This action cannot be undone.
+              This will permanently delete <strong>{task.title}</strong> and its subtasks. This
+              action cannot be undone.
             </span>
           }
           confirmLabel="Delete Task"

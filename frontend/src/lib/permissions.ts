@@ -45,13 +45,18 @@ export type TaskPermission =
   | 'manage:subtasks'
   | 'manage:dependencies';
 
+// ---- Phase 6: Comments ----
+
+export type CommentPermission = 'create:comment';
+
 export type PermissionAction =
   | 'view:admin'
   | 'view:workspace'
   | 'manage:users'
   | TeamPermission
   | ProjectPermission
-  | TaskPermission;
+  | TaskPermission
+  | CommentPermission;
 
 /**
  * Centralized authorization helper accepting all three VoloDesk RBAC tiers
@@ -163,6 +168,15 @@ export function can(
       if (ctx.globalRole === 'Administrator') return true;
       return (
         ctx.globalRole === 'Project Manager' && ctx.projectRole === 'Manager'
+      );
+
+    // ---- Phase 6: Comments ----
+    case 'create:comment':
+      if (ctx.globalRole === 'Administrator') return true;
+      return (
+        (ctx.globalRole === 'Project Manager' ||
+          ctx.globalRole === 'Team Member') &&
+        (ctx.projectRole === 'Manager' || ctx.projectRole === 'Contributor')
       );
 
     default:
