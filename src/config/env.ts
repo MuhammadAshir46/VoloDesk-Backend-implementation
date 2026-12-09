@@ -146,12 +146,13 @@ const baseEnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   LOG_PRETTY: envBooleanSchema.default(false),
 
-  // Storage
+  // Storage & Attachments
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   STORAGE_LOCAL_PATH: z.string().trim().min(1).default('./uploads'),
   STORAGE_MAX_FILE_SIZE_BYTES: strictIntSchema
     .pipe(z.number().int().positive('STORAGE_MAX_FILE_SIZE_BYTES must be positive'))
     .default(10485760),
+  ATTACHMENTS_ENABLED: envBooleanSchema.default(false),
 });
 
 export const envSchema = baseEnvSchema
@@ -335,6 +336,7 @@ export const envSchema = baseEnvSchema
       STORAGE_DRIVER: data.STORAGE_DRIVER,
       STORAGE_LOCAL_PATH: data.STORAGE_LOCAL_PATH,
       STORAGE_MAX_FILE_SIZE_BYTES: data.STORAGE_MAX_FILE_SIZE_BYTES,
+      ATTACHMENTS_ENABLED: data.ATTACHMENTS_ENABLED,
     };
   });
 

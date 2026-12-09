@@ -5,6 +5,7 @@ import { usersRouter } from '@/modules/users/index.js';
 import { teamsRouter } from '../modules/teams/index.js';
 import { projectsRouter } from '../modules/projects/index.js';
 import { tasksRouter } from '../modules/tasks/index.js';
+import { attachmentsRouter } from '../modules/attachments/index.js';
 import { kanbanRouter } from '../modules/kanban/index.js';
 import { commentsRouter } from '../modules/comments/index.js';
 import { notificationsRouter } from '../modules/notifications/notifications.routes.js';
@@ -37,7 +38,11 @@ v1Router.use(kanbanRouter);
 // Phase 2: /auth, /users
 // Phase 3: /teams
 // Phase 4: /projects
-// Phase 5: /tasks
+
+
+// Phase 5: /tasks// Phase 9: Attachments (must be BEFORE tasksRouter to intercept
+// /tasks/:taskId/attachments before tasksRouter's /tasks/:taskId handlers)
+v1Router.use(attachmentsRouter);
 // Phase 6: /kanban, /dependencies
 v1Router.use('/tasks/:taskId/comments', commentsRouter);
 // Phase 7: /comments

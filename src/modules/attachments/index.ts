@@ -53,3 +53,6 @@ export {
   deleteAttachment,
   restoreAttachment,
 } from './attachments.service.js';
+
+// Package D — router (for v1.ts mount only)
+export { attachmentsRouter } from './attachments.routes.js';
