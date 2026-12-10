@@ -2,6 +2,10 @@ import { bootstrap, sanitizeBootstrapError } from './bootstrap/startup.js';
 import { shutdown } from './bootstrap/shutdown.js';
 import { logger } from './core/logger/index.js';
 import { startRetentionWorker, stopRetentionWorker } from './modules/notifications/index.js';
+import {
+  startAttachmentsCleanupWorker,
+  stopAttachmentsCleanupWorker,
+} from './modules/attachments/index.js';
 
 bootstrap()
   .then(() => {
@@ -13,14 +17,26 @@ bootstrap()
       logger.warn({ err }, 'Failed to start retention worker (non-fatal, HTTP server continues)');
     }
 
+    // Package F: attachments cleanup workers (non-fatal, like retention)
+    try {
+      startAttachmentsCleanupWorker();
+    } catch (err: unknown) {
+      logger.warn(
+        { err },
+        'Failed to start attachments cleanup workers (non-fatal, HTTP server continues)',
+      );
+    }
+
     process.on('SIGTERM', () => {
       void (async () => {
+        await stopAttachmentsCleanupWorker();
         await stopRetentionWorker();
         await shutdown('SIGTERM');
       })();
     });
     process.on('SIGINT', () => {
       void (async () => {
+        await stopAttachmentsCleanupWorker();
         await stopRetentionWorker();
         await shutdown('SIGINT');
       })();
@@ -28,6 +44,7 @@ bootstrap()
     process.on('uncaughtException', (err: unknown) => {
       logger.fatal({ err: sanitizeBootstrapError(err) }, 'Uncaught exception');
       void (async () => {
+        await stopAttachmentsCleanupWorker();
         await stopRetentionWorker();
         await shutdown('uncaughtException');
       })();
@@ -35,6 +52,7 @@ bootstrap()
     process.on('unhandledRejection', (reason: unknown) => {
       logger.fatal({ reason: sanitizeBootstrapError(reason) }, 'Unhandled rejection');
       void (async () => {
+        await stopAttachmentsCleanupWorker();
         await stopRetentionWorker();
         await shutdown('unhandledRejection');
       })();

@@ -56,3 +56,13 @@ export {
 
 // Package D — router (for v1.ts mount only)
 export { attachmentsRouter } from './attachments.routes.js';
+
+// Package F — cleanup workers
+export {
+  processOrphanScan,
+  processTempCleanup,
+  processSoftDeletePurge,
+  startAttachmentsCleanupWorker,
+  stopAttachmentsCleanupWorker,
+} from './cleanup/index.js';
+// NOTE: __setCleanupWorkersForceStartForTest NOT exported — internal test hook only
