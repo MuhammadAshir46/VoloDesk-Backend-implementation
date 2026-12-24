@@ -256,6 +256,9 @@ export async function create(
   await assertAssigneesAreProjectMembers(projectId, assigneeIds);
 
   const { task, pendingNotifications } = await prisma.$transaction(async (tx) => {
+    // Decision Y + R-02: single Date instance so completedAt === firstCompletedAt.
+    const completedNow = input.status === 'DONE' ? new Date() : null;
+
     const created = await tasksTx.create(tx, {
       project: { connect: { id: projectId } },
       title: input.title,
@@ -265,7 +268,7 @@ export async function create(
       dueDate: input.dueDate ?? null,
       startDate: input.startDate ?? null,
       estimatedEffort: input.estimatedEffort ?? 0,
-      ...(input.status === 'DONE' ? { completedAt: new Date() } : {}),
+      ...(completedNow ? { completedAt: completedNow, firstCompletedAt: completedNow } : {}),
       subtasks: [] as unknown as Prisma.InputJsonValue,
       assignees: {
         create: assigneeIds.map((userId) => ({
@@ -387,6 +390,10 @@ export async function update(
     if (becameDone) {
       await assertCanTransitionToDone(tx, taskId);
     }
+
+    // R-01 + Decision Y: atomic guard for firstCompletedAt immutability.
+    const now = becameDone ? new Date() : null;
+
     await tasksTx.update(tx, taskId, {
       ...(input.title !== undefined ? { title: input.title.trim() } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
@@ -395,9 +402,17 @@ export async function update(
       ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
       ...(input.startDate !== undefined ? { startDate: input.startDate } : {}),
       ...(input.estimatedEffort !== undefined ? { estimatedEffort: input.estimatedEffort } : {}),
-      ...(becameDone ? { completedAt: new Date() } : {}),
+      ...(becameDone && now ? { completedAt: now } : {}),
       ...(reopened ? { completedAt: null } : {}),
     });
+
+    // Conditional atomic set: only if currently NULL (race-safe).
+    if (becameDone && now) {
+      await tx.task.updateMany({
+        where: { id: taskId, firstCompletedAt: null },
+        data: { firstCompletedAt: now },
+      });
+    }
 
     await recordTaskAudit(tx, {
       actorId: ctx.actorId,
@@ -558,11 +573,22 @@ export async function updateStatus(
     if (becameDone) {
       await assertCanTransitionToDone(tx, taskId);
     }
+
+    // R-01 + Decision Y: atomic guard for firstCompletedAt immutability.
+    const now = becameDone ? new Date() : null;
+
     await tasksTx.update(tx, taskId, {
       status: newStatus,
-      ...(becameDone ? { completedAt: new Date() } : {}),
+      ...(becameDone && now ? { completedAt: now } : {}),
       ...(reopened ? { completedAt: null } : {}),
     });
+
+    if (becameDone && now) {
+      await tx.task.updateMany({
+        where: { id: taskId, firstCompletedAt: null },
+        data: { firstCompletedAt: now },
+      });
+    }
 
     await recordTaskAudit(tx, {
       actorId: ctx.actorId,

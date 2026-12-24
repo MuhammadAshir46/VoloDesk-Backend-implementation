@@ -1,0 +1,2 @@
+-- Placeholder: this migration was already applied in the database.
+-- No-op locally to align migration history.

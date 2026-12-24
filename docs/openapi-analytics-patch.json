@@ -1,0 +1,658 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Analytics API — Phase 10 additive patch",
+    "version": "1.0.0"
+  },
+  "$comment": "Phase 10 additive patch. No base OpenAPI spec in repo — patches stand alone (DEC-814 #5 in docs/PHASE_8_DECISION_LOG.md). Analytics endpoints are read-only.",
+  "paths": {
+    "/api/v1/analytics/projects/{projectId}": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": { "type": "string", "format": "uuid" },
+          "description": "Project UUID."
+        }
+      ],
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Get project analytics summary",
+        "description": "Returns aggregate read-only analytics snapshot for a project (FR-AN-01..04, 06, 07, 09 summary, 10 summary). Requires authenticated user in role Administrator, Project Manager, Team Member, or Viewer + project membership (Admin bypasses).",
+        "operationId": "getProjectAnalytics",
+        "responses": {
+          "200": {
+            "description": "Project analytics summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/ProjectAnalyticsDTO" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Project not found (ErrorResponse with code PROJECT_NOT_FOUND)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID route parameter (ErrorResponse with code VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/projects/{projectId}/workload": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": { "type": "string", "format": "uuid" },
+          "description": "Project UUID."
+        }
+      ],
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Get per-member project workload",
+        "description": "Returns per-member workload metrics using full estimated effort per assignee and LEFT JOIN from project_members (FR-AN-05, Decision O). Requires authenticated user in role Administrator, Project Manager, or Team Member + project membership + project role Manager or Contributor (blocks global & project Viewer — Decision F / NFR-PRIV-01; Sprint 11 allowed Viewer).",
+        "operationId": "getProjectWorkload",
+        "responses": {
+          "200": {
+            "description": "Per-member workload list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": { "$ref": "#/components/schemas/WorkloadEntryDTO" }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Project not found (ErrorResponse with code PROJECT_NOT_FOUND)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID route parameter (ErrorResponse with code VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/projects/{projectId}/overdue": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": { "type": "string", "format": "uuid" },
+          "description": "Project UUID."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "schema": { "type": "integer", "minimum": 1, "default": 1 },
+          "description": "1-indexed page number (additive pagination meta — Decision H)."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "required": false,
+          "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 },
+          "description": "Page size (1..100, additive pagination meta — Decision H)."
+        }
+      ],
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "List overdue tasks (paginated)",
+        "description": "Returns paginated non-DONE tasks with dueDate < now ordered by dueDate ASC, id ASC (FR-AN-02). Pagination meta is additive per Decision H (OpenAPI silent). Requires authenticated user in role Administrator, Project Manager, Team Member, or Viewer + project membership (Admin bypasses).",
+        "operationId": "getOverdueTasks",
+        "responses": {
+          "200": {
+            "description": "Paginated overdue tasks list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data", "meta"],
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": { "$ref": "#/components/schemas/OverdueTaskDTO" }
+                        },
+                        "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Project not found (ErrorResponse with code PROJECT_NOT_FOUND)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error (ErrorResponse with code VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/projects/{projectId}/trends": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": { "type": "string", "format": "uuid" },
+          "description": "Project UUID."
+        },
+        {
+          "name": "weeks",
+          "in": "query",
+          "required": false,
+          "schema": { "type": "integer", "minimum": 1, "maximum": 52, "default": 8 },
+          "description": "Number of UTC ISO week buckets ending with the current week (default 8 per Decision J/W; Sprint 11 cited 12)."
+        }
+      ],
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Get weekly task creation and completion trends",
+        "description": "Returns chronological weekly buckets aligned to Monday 00:00 UTC using immutable first_completed_at for completedCount and cumulativeCompleted (< boundary) (FR-AN-08, Decisions B, S, W, Y). Requires authenticated user in role Administrator, Project Manager, Team Member, or Viewer + project membership (Admin bypasses).",
+        "operationId": "getProjectTrends",
+        "responses": {
+          "200": {
+            "description": "Weekly completion trends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/TrendsDTO" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Project not found (ErrorResponse with code PROJECT_NOT_FOUND)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error (ErrorResponse with code VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/projects/{projectId}/dependencies": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": { "type": "string", "format": "uuid" },
+          "description": "Project UUID."
+        }
+      ],
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Get dependency blocking analytics",
+        "description": "Returns open dependency-blocking summary and blocked task details where both blocking and blocked tasks are non-DONE (FR-AN-09, Decision S). Returned in repository order (blockedTaskId ASC, edgeCreatedAt ASC; sorting deferred per Decision 2A-pragmatic). Requires authenticated user in role Administrator, Project Manager, Team Member, or Viewer + project membership (Admin bypasses).",
+        "operationId": "getProjectDependencyAnalytics",
+        "responses": {
+          "200": {
+            "description": "Dependency blocking analytics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/DependenciesAnalyticsDTO" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Project not found (ErrorResponse with code PROJECT_NOT_FOUND)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID route parameter (ErrorResponse with code VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/projects/{projectId}/risks": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": { "type": "string", "format": "uuid" },
+          "description": "Project UUID."
+        },
+        {
+          "name": "weeks",
+          "in": "query",
+          "required": false,
+          "schema": { "type": "integer", "minimum": 1, "maximum": 52, "default": 8 },
+          "description": "Number of UTC ISO week buckets ending with the current week (default 8 per Decision J/W; Sprint 11 cited 12)."
+        }
+      ],
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Get weekly project risk trends",
+        "description": "Returns weekly PIRAE risk counts by type, current open breakdowns, and additive dataAvailable boolean (Decision E — Sprint 11 omitted; false indicates pre-PIRAE empty state) (FR-AN-10). Requires authenticated user in role Administrator, Project Manager, Team Member, or Viewer + project membership (Admin bypasses).",
+        "operationId": "getProjectRiskTrends",
+        "responses": {
+          "200": {
+            "description": "Weekly project risk trends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/RiskTrendsDTO" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Project not found (ErrorResponse with code PROJECT_NOT_FOUND)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error (ErrorResponse with code VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "WorkloadSeverity": {
+        "type": "string",
+        "enum": ["Low", "Medium", "High", "Critical"]
+      },
+      "RiskSeverity": {
+        "type": "string",
+        "enum": ["Low", "Medium", "High", "Critical"]
+      },
+      "RiskType": {
+        "type": "string",
+        "enum": ["WORKLOAD", "DELAY", "DEPENDENCY", "PRIORITY"]
+      },
+      "StatusDistribution": {
+        "type": "object",
+        "required": ["TODO", "IN_PROGRESS", "DONE"],
+        "properties": {
+          "TODO": { "type": "integer", "minimum": 0 },
+          "IN_PROGRESS": { "type": "integer", "minimum": 0 },
+          "DONE": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "PriorityDistribution": {
+        "type": "object",
+        "required": ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
+        "properties": {
+          "LOW": { "type": "integer", "minimum": 0 },
+          "MEDIUM": { "type": "integer", "minimum": 0 },
+          "HIGH": { "type": "integer", "minimum": 0 },
+          "CRITICAL": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "CycleTimeSummary": {
+        "type": "object",
+        "required": ["sampleSize", "averageHours", "medianHours"],
+        "properties": {
+          "sampleSize": { "type": "integer", "minimum": 0 },
+          "averageHours": { "type": ["number", "null"], "minimum": 0 },
+          "medianHours": { "type": ["number", "null"], "minimum": 0 }
+        }
+      },
+      "DependencyBlockingSummary": {
+        "type": "object",
+        "required": ["blockedTaskCount", "openBlockerEdgeCount", "averageOpenEdgeAgeHours"],
+        "properties": {
+          "blockedTaskCount": { "type": "integer", "minimum": 0 },
+          "openBlockerEdgeCount": { "type": "integer", "minimum": 0 },
+          "averageOpenEdgeAgeHours": { "type": ["number", "null"], "minimum": 0 }
+        }
+      },
+      "RiskSummary": {
+        "type": "object",
+        "required": ["totalOpen", "totalResolved", "openBySeverity", "openByType"],
+        "properties": {
+          "totalOpen": { "type": "integer", "minimum": 0 },
+          "totalResolved": { "type": "integer", "minimum": 0 },
+          "openBySeverity": {
+            "type": "object",
+            "required": ["Low", "Medium", "High", "Critical"],
+            "properties": {
+              "Low": { "type": "integer", "minimum": 0 },
+              "Medium": { "type": "integer", "minimum": 0 },
+              "High": { "type": "integer", "minimum": 0 },
+              "Critical": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "openByType": {
+            "type": "object",
+            "required": ["WORKLOAD", "DELAY", "DEPENDENCY", "PRIORITY"],
+            "properties": {
+              "WORKLOAD": { "type": "integer", "minimum": 0 },
+              "DELAY": { "type": "integer", "minimum": 0 },
+              "DEPENDENCY": { "type": "integer", "minimum": 0 },
+              "PRIORITY": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      },
+      "ProjectAnalyticsDTO": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "generatedAt",
+          "completionPercentage",
+          "totalTasks",
+          "completedTasks",
+          "overdueTasks",
+          "statusDistribution",
+          "priorityDistribution",
+          "cycleTime",
+          "dependencyBlocking",
+          "riskSummary"
+        ],
+        "properties": {
+          "projectId": { "type": "string", "format": "uuid" },
+          "generatedAt": { "type": "string", "format": "date-time" },
+          "completionPercentage": { "type": "number", "minimum": 0, "maximum": 100 },
+          "totalTasks": { "type": "integer", "minimum": 0 },
+          "completedTasks": { "type": "integer", "minimum": 0 },
+          "overdueTasks": { "type": "integer", "minimum": 0 },
+          "statusDistribution": { "$ref": "#/components/schemas/StatusDistribution" },
+          "priorityDistribution": { "$ref": "#/components/schemas/PriorityDistribution" },
+          "cycleTime": { "$ref": "#/components/schemas/CycleTimeSummary" },
+          "dependencyBlocking": { "$ref": "#/components/schemas/DependencyBlockingSummary" },
+          "riskSummary": { "$ref": "#/components/schemas/RiskSummary" }
+        }
+      },
+      "WorkloadEntryDTO": {
+        "type": "object",
+        "required": [
+          "userId",
+          "fullName",
+          "email",
+          "configuredCapacityHours",
+          "activeTaskCount",
+          "estimatedActiveHours",
+          "estimatedCompletedHours",
+          "overdueCount",
+          "highPriorityActiveCount",
+          "workloadRatio",
+          "severity"
+        ],
+        "properties": {
+          "userId": { "type": "string", "format": "uuid" },
+          "fullName": { "type": "string" },
+          "email": { "type": "string", "format": "email" },
+          "configuredCapacityHours": { "type": "number", "minimum": 0 },
+          "activeTaskCount": { "type": "integer", "minimum": 0 },
+          "estimatedActiveHours": { "type": "number", "minimum": 0 },
+          "estimatedCompletedHours": { "type": "number", "minimum": 0 },
+          "overdueCount": { "type": "integer", "minimum": 0 },
+          "highPriorityActiveCount": { "type": "integer", "minimum": 0 },
+          "workloadRatio": { "type": "number", "minimum": 0 },
+          "severity": { "$ref": "#/components/schemas/WorkloadSeverity" }
+        }
+      },
+      "OverdueTaskDTO": {
+        "type": "object",
+        "required": ["id", "title", "status", "priority", "dueDate", "daysOverdue", "assigneeIds"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "status": { "type": "string", "enum": ["TODO", "IN_PROGRESS", "DONE"] },
+          "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+          "dueDate": { "type": "string", "format": "date-time" },
+          "daysOverdue": { "type": "integer", "minimum": 0 },
+          "assigneeIds": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" }
+          }
+        }
+      },
+      "TrendBucketDTO": {
+        "type": "object",
+        "required": ["periodStart", "periodEnd", "createdCount", "completedCount", "cumulativeCompleted"],
+        "properties": {
+          "periodStart": { "type": "string", "format": "date-time" },
+          "periodEnd": { "type": "string", "format": "date-time" },
+          "createdCount": { "type": "integer", "minimum": 0 },
+          "completedCount": { "type": "integer", "minimum": 0 },
+          "cumulativeCompleted": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "TrendsDTO": {
+        "type": "object",
+        "required": ["projectId", "weeks", "buckets"],
+        "properties": {
+          "projectId": { "type": "string", "format": "uuid" },
+          "weeks": { "type": "integer", "minimum": 1, "maximum": 52 },
+          "buckets": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TrendBucketDTO" }
+          }
+        }
+      },
+      "BlockedTaskDTO": {
+        "type": "object",
+        "required": ["taskId", "taskTitle", "taskStatus", "openBlockers"],
+        "properties": {
+          "taskId": { "type": "string", "format": "uuid" },
+          "taskTitle": { "type": "string" },
+          "taskStatus": { "type": "string", "enum": ["TODO", "IN_PROGRESS", "DONE"] },
+          "openBlockers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["taskId", "title", "status", "ageHours"],
+              "properties": {
+                "taskId": { "type": "string", "format": "uuid" },
+                "title": { "type": "string" },
+                "status": { "type": "string", "enum": ["TODO", "IN_PROGRESS", "DONE"] },
+                "ageHours": { "type": "number", "minimum": 0 }
+              }
+            }
+          }
+        }
+      },
+      "DependenciesAnalyticsDTO": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "blockedTaskCount",
+          "openBlockerEdgeCount",
+          "averageOpenEdgeAgeHours",
+          "blockedTasks"
+        ],
+        "properties": {
+          "projectId": { "type": "string", "format": "uuid" },
+          "blockedTaskCount": { "type": "integer", "minimum": 0 },
+          "openBlockerEdgeCount": { "type": "integer", "minimum": 0 },
+          "averageOpenEdgeAgeHours": { "type": ["number", "null"], "minimum": 0 },
+          "blockedTasks": {
+            "type": "array",
+            "description": "Returned in repository order (blockedTaskId ASC, edgeCreatedAt ASC); sorting deferred to Phase 10.5 (Decision 2A-pragmatic).",
+            "items": { "$ref": "#/components/schemas/BlockedTaskDTO" }
+          }
+        }
+      },
+      "RiskTrendBucketDTO": {
+        "type": "object",
+        "required": ["periodStart", "periodEnd", "WORKLOAD", "DELAY", "DEPENDENCY", "PRIORITY", "total"],
+        "properties": {
+          "periodStart": { "type": "string", "format": "date-time" },
+          "periodEnd": { "type": "string", "format": "date-time" },
+          "WORKLOAD": { "type": "integer", "minimum": 0 },
+          "DELAY": { "type": "integer", "minimum": 0 },
+          "DEPENDENCY": { "type": "integer", "minimum": 0 },
+          "PRIORITY": { "type": "integer", "minimum": 0 },
+          "total": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "RiskTrendsDTO": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "weeks",
+          "buckets",
+          "currentOpenBySeverity",
+          "currentOpenByType",
+          "dataAvailable"
+        ],
+        "properties": {
+          "projectId": { "type": "string", "format": "uuid" },
+          "weeks": { "type": "integer", "minimum": 1, "maximum": 52 },
+          "buckets": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RiskTrendBucketDTO" }
+          },
+          "currentOpenBySeverity": {
+            "type": "object",
+            "required": ["Low", "Medium", "High", "Critical"],
+            "properties": {
+              "Low": { "type": "integer", "minimum": 0 },
+              "Medium": { "type": "integer", "minimum": 0 },
+              "High": { "type": "integer", "minimum": 0 },
+              "Critical": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "currentOpenByType": {
+            "type": "object",
+            "required": ["WORKLOAD", "DELAY", "DEPENDENCY", "PRIORITY"],
+            "properties": {
+              "WORKLOAD": { "type": "integer", "minimum": 0 },
+              "DELAY": { "type": "integer", "minimum": 0 },
+              "DEPENDENCY": { "type": "integer", "minimum": 0 },
+              "PRIORITY": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "dataAvailable": {
+            "type": "boolean",
+            "description": "Additive field (Decision E — Sprint 11 omitted). true iff any risk_assessments row exists for the project; false indicates pre-PIRAE empty state."
+          }
+        }
+      }
+    }
+  }
+}

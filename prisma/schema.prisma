@@ -131,8 +131,9 @@ model Task {
   priority        String    @default("MEDIUM") @db.VarChar(50)
   startDate       DateTime? @map("start_date") @db.Timestamptz(6)    // G-04 additive
   dueDate         DateTime? @map("due_date") @db.Timestamptz(6)
-  completedAt     DateTime? @map("completed_at") @db.Timestamptz(6)  // G-04 additive
-  estimatedEffort Decimal   @default(0.00) @map("estimated_effort") @db.Decimal(5, 2)
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(6)       // G-04 additive
+  firstCompletedAt DateTime? @map("first_completed_at") @db.Timestamptz(6) // Phase 10 — Decision Y
+  estimatedEffort  Decimal   @default(0.00) @map("estimated_effort") @db.Decimal(5, 2)
   subtasks        Json?     @default("[]") @db.JsonB
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -149,6 +150,9 @@ model Task {
   @@index([projectId, status])
   @@index([projectId, priority])
   @@index([dueDate])
+  @@index([projectId, firstCompletedAt]) // Phase 10.5-B: cycle time + trends completed_by_week
+  @@index([projectId, createdAt])        // Phase 10.5-B: trends created_by_week + task list
+  @@index([projectId, status, dueDate])  // Phase 10.5-B: overdue count/list + kanban board
 }
 
 model TaskDependency {
