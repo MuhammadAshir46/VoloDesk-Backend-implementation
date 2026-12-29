@@ -260,15 +260,20 @@ model AuditLog {
   oldValues     Json?    @map("old_values") @db.JsonB
   newValues     Json?    @map("new_values") @db.JsonB
   correlationId String   @map("correlation_id") @db.Uuid
+  projectId     String?  @map("project_id") @db.Uuid   // Phase 11 — E-029 (no FK — see PHASE_11_DECISION_LOG.md)
   timestamp     DateTime @default(now()) @db.Timestamptz(6)
 
   actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  // NOTE: No project @relation — project_id is FK-less by design (append-only safety).
+  // Chunk 11-B repository does manual join to resolve projectTitle.
 
   @@map("audit_logs")
   @@index([timestamp, entityType])
   @@index([entityId])
   @@index([actorId])
   @@index([correlationId])
+  @@index([projectId, timestamp(sort: Desc)])            // Phase 11 — E-029 (approximates Sprint 12 partial index)
+  @@index([entityType, entityId, timestamp(sort: Desc)]) // Phase 11 — D2
 }
 
 model RiskAssessment {

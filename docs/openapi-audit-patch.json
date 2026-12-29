@@ -1,0 +1,245 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Phase 11 Audit API Patch",
+    "version": "1.0.0"
+  },
+  "$comment": "Standalone patch following docs/openapi-analytics-patch.json convention. Base OpenAPI spec is absent from repo (DEC-814 #5 in docs/PHASE_8_DECISION_LOG.md). Shared components ($ref: #/components/schemas/SuccessResponse, #/components/schemas/PaginationMeta, #/components/schemas/ErrorResponse, #/components/responses/Unauthorized, #/components/responses/Forbidden) are inherited from the missing base. All endpoints require bearer auth (inherited from base — no security block declared here). No inline examples — schemas + concise descriptions only.",
+  "paths": {
+    "/api/v1/audit": {
+      "get": {
+        "tags": ["Audit"],
+        "summary": "List audit records (E-028 scope-aware)",
+        "description": "Paginated audit log query. Scope resolved per role: Administrator -> global; Project Manager + ?projectId -> project scope after sequential membership check (404 PROJECT_NOT_FOUND if project missing, 403 AUTHZ_NOT_PROJECT_MEMBER if not a member); Project Manager without ?projectId -> self scope (actor_id = self, filters.projectId and filters.actorId ignored); Team Member / Viewer -> 403 AUTHZ_FORBIDDEN. Middleware runs authorize before validate.",
+        "operationId": "listAuditLogs",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "default": 1 },
+            "description": "1-based page number."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 },
+            "description": "Page size (1..100)."
+          },
+          {
+            "name": "actorId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Filter by actor UUID. Ignored in PM self scope (E-028)."
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/AuditAction" },
+            "description": "Filter by audit action (CREATE | UPDATE | DELETE)."
+          },
+          {
+            "name": "entityType",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "description": "Filter by entity type (trimmed, 1..100 chars)."
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Filter by entity UUID."
+          },
+          {
+            "name": "correlationId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Filter by request correlation UUID."
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Triggers E-028 PM project-scope resolution. In global scope, narrows results to the specified project UUID."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "date-time" },
+            "description": "Inclusive lower bound (ISO-8601 datetime with offset); must be <= to when both provided."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "date-time" },
+            "description": "Inclusive upper bound (ISO-8601 datetime with offset)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated audit list (sorted by timestamp DESC, id DESC).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data", "meta"],
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": { "$ref": "#/components/schemas/AuditLogDTO" }
+                        },
+                        "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Project not found when PM passes non-existent ?projectId (ErrorResponse with code PROJECT_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error including invalid UUIDs, out-of-range page/limit, or from > to (ErrorResponse with code VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/audit/{auditId}": {
+      "get": {
+        "tags": ["Audit"],
+        "summary": "Fetch single audit record (E-028 scope-aware, INFO_LEAK mitigation)",
+        "description": "Returns a single audit log entry by UUID. Cross-scope PM access returns 404 AUDIT_NOT_FOUND (INFO_LEAK prevention) — never 403. Missing rows also return 404 AUDIT_NOT_FOUND. Team Member / Viewer receive 403 AUTHZ_FORBIDDEN before parameter validation.",
+        "operationId": "getAuditLogById",
+        "parameters": [
+          {
+            "name": "auditId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Audit log record UUID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Single audit record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/AuditLogDTO" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Audit record not found or PM cross-scope access (INFO_LEAK prevention; ErrorResponse with code AUDIT_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID route parameter (ErrorResponse with code VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AuditAction": {
+        "type": "string",
+        "enum": ["CREATE", "UPDATE", "DELETE"],
+        "description": "Frozen audit action matching DB CHECK constraint audit_logs_action_check."
+      },
+      "AuditLogActor": {
+        "type": "object",
+        "required": ["id", "fullName", "email", "globalRole"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "fullName": { "type": "string" },
+          "email": { "type": "string", "format": "email" },
+          "globalRole": { "type": "string" }
+        }
+      },
+      "AuditLogDTO": {
+        "type": "object",
+        "required": [
+          "id",
+          "actorId",
+          "actor",
+          "action",
+          "entityType",
+          "entityId",
+          "oldValues",
+          "newValues",
+          "correlationId",
+          "projectId",
+          "projectTitle",
+          "timestamp"
+        ],
+        "description": "ipAddress and userAgent are intentionally absent (D6 — columns do not exist in audit_logs). oldValues/newValues are read-time sanitized via sanitizeAuditValue (D4). Pre-11.5: new producer-created rows have projectId = null until Phase 11.5 ships (D5 pending).",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "actorId": { "type": ["string", "null"], "format": "uuid" },
+          "actor": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/AuditLogActor" },
+              { "type": "null" }
+            ]
+          },
+          "action": { "$ref": "#/components/schemas/AuditAction" },
+          "entityType": { "type": "string" },
+          "entityId": { "type": "string", "format": "uuid" },
+          "oldValues": { "type": ["object", "null"] },
+          "newValues": { "type": ["object", "null"] },
+          "correlationId": { "type": "string", "format": "uuid" },
+          "projectId": { "type": ["string", "null"], "format": "uuid" },
+          "projectTitle": { "type": ["string", "null"] },
+          "timestamp": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}

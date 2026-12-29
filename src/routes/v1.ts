@@ -10,6 +10,7 @@ import { commentsRouter } from '../modules/comments/index.js';
 import { notificationsRouter } from '../modules/notifications/notifications.routes.js';
 import { attachmentsRouter } from '../modules/attachments/index.js';
 import { analyticsRouter } from '../modules/analytics/index.js';
+import { auditRouter } from '../modules/audit/index.js';
 
 export const v1Router = Router();
 
@@ -52,4 +53,5 @@ v1Router.use('/notifications', notificationsRouter);
 // Phase 9: /attachments
 v1Router.use('/analytics', analyticsRouter);
 // Phase 11: /audit
+v1Router.use('/audit', auditRouter);
 // Phase 12: /risks
