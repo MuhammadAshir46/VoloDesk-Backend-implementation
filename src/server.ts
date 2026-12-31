@@ -7,8 +7,10 @@ import {
   stopAttachmentsCleanupWorker,
 } from './modules/attachments/index.js';
 
+import { startPiraeWorker, stopPiraeWorker } from './modules/risks/risk.worker.js';
+
 bootstrap()
-  .then(() => {
+  .then(async () => {
     // Package F: retention worker is non-fatal. If BullMQ connection fails,
     // log + continue serving HTTP. Retention will retry on next process restart.
     try {
@@ -27,8 +29,16 @@ bootstrap()
       );
     }
 
+    // Phase 12-B: PIRAE evaluation worker + daily cron fan-out (non-fatal)
+      try {
+        await startPiraeWorker();
+      } catch (err: unknown) {
+        logger.warn({ err }, 'PIRAE worker failed to start (non-fatal)');
+      }
+
     process.on('SIGTERM', () => {
       void (async () => {
+        await stopPiraeWorker();
         await stopAttachmentsCleanupWorker();
         await stopRetentionWorker();
         await shutdown('SIGTERM');
@@ -36,6 +46,7 @@ bootstrap()
     });
     process.on('SIGINT', () => {
       void (async () => {
+        await stopPiraeWorker();
         await stopAttachmentsCleanupWorker();
         await stopRetentionWorker();
         await shutdown('SIGINT');
@@ -44,6 +55,7 @@ bootstrap()
     process.on('uncaughtException', (err: unknown) => {
       logger.fatal({ err: sanitizeBootstrapError(err) }, 'Uncaught exception');
       void (async () => {
+        await stopPiraeWorker();
         await stopAttachmentsCleanupWorker();
         await stopRetentionWorker();
         await shutdown('uncaughtException');
@@ -52,6 +64,7 @@ bootstrap()
     process.on('unhandledRejection', (reason: unknown) => {
       logger.fatal({ reason: sanitizeBootstrapError(reason) }, 'Unhandled rejection');
       void (async () => {
+
         await stopAttachmentsCleanupWorker();
         await stopRetentionWorker();
         await shutdown('unhandledRejection');
@@ -62,3 +75,4 @@ bootstrap()
     logger.fatal({ err: sanitizeBootstrapError(err) }, 'Bootstrap failed');
     process.exit(1);
   });
+

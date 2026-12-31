@@ -134,6 +134,7 @@ export async function createComment(args: {
         mentions: normalizedMentions,
         taskId: comment.taskId,
       },
+      projectId: task.projectId,
     });
 
     return {
@@ -251,6 +252,7 @@ export async function updateComment(args: {
       correlationId,
       oldValues,
       newValues: { body: updated.body },
+      projectId: args.projectId,
     });
 
     return toCommentDTO(updated);
@@ -325,6 +327,7 @@ export async function deleteComment(args: {
       correlationId,
       oldValues,
       newValues: {},
+      projectId: args.projectId,
     });
   });
 

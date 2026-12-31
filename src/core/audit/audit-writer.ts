@@ -14,6 +14,7 @@ export interface AuditInput {
   correlationId: string;
   oldValues?: unknown;
   newValues?: unknown;
+  projectId?: string | null;
 }
 
 export class AuditWriter {
@@ -30,6 +31,7 @@ export class AuditWriter {
         correlationId: input.correlationId,
         oldValues: oldValues === null ? Prisma.DbNull : (oldValues as Prisma.InputJsonValue),
         newValues: newValues === null ? Prisma.DbNull : (newValues as Prisma.InputJsonValue),
+        projectId: input.projectId ?? null,
       },
     });
   }

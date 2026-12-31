@@ -48,6 +48,7 @@ describe('AuditWriter & sanitizeAuditValue', () => {
         correlationId,
         oldValues: {},
         newValues: { body: 'Hello world' },
+        projectId: null,
       },
     });
   });
@@ -118,6 +119,7 @@ describe('AuditWriter & sanitizeAuditValue', () => {
           accessToken: '[REDACTED]',
           items: [{ token: '[REDACTED]', label: 'ok' }],
         },
+        projectId: null,
       },
     });
   });
@@ -146,6 +148,7 @@ describe('AuditWriter & sanitizeAuditValue', () => {
         correlationId,
         oldValues: { status: 'Active' },
         newValues: { status: 'Archived' },
+        projectId: null,
       },
     });
   });
@@ -209,6 +212,40 @@ describe('AuditWriter & sanitizeAuditValue', () => {
         correlationId,
         oldValues: { status: 'TODO' },
         newValues: { status: 'IN_PROGRESS' },
+        projectId: null,
+      },
+    });
+  });
+
+  it('forwards non-null projectId when supplied to tx.auditLog.create', async () => {
+    const { tx, create } = createMockTx();
+    const actorId = randomUUID();
+    const entityId = randomUUID();
+    const correlationId = randomUUID();
+    const projectId = randomUUID();
+
+    await auditWriter.record(tx, {
+      actorId,
+      action: 'CREATE',
+      entityType: 'Task',
+      entityId,
+      correlationId,
+      oldValues: {},
+      newValues: {},
+      projectId,
+    });
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        actorId,
+        action: 'CREATE',
+        entityType: 'Task',
+        entityId,
+        correlationId,
+        oldValues: {},
+        newValues: {},
+        projectId,
       },
     });
   });

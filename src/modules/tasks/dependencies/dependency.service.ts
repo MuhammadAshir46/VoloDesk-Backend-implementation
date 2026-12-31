@@ -22,6 +22,7 @@ import {
   type TaskUpdatedData,
 } from '../../../../shared/socket.contract.js';
 import { dependenciesRepository, dependenciesTx } from './dependency.repository.js';
+import { enqueueProjectEvaluation } from '../../risks/risk.worker.js';
 import { isReachable } from './cycle.js';
 import { toDependencyDTO, toDependencyListDTO } from './dependency.mapper.js';
 import type { DependencyDTO, DependencyListDTO } from './dependency.types.js';
@@ -166,6 +167,7 @@ async function add(
             type: row.type,
           } as Prisma.InputJsonObject,
           correlationId,
+          projectId: blocked.projectId,
         },
       });
 
@@ -201,6 +203,7 @@ async function add(
     },
   };
   await emitBestEffort(REALTIME_EVENTS.TASK_UPDATED, blocked.projectId, ctx.actorId, payload);
+  await enqueueProjectEvaluation(blocked.projectId);
 
   return toDependencyDTO(reloaded);
 }
@@ -258,6 +261,7 @@ async function remove(taskId: string, dependencyId: string, ctx: ServiceContext)
         } as Prisma.InputJsonObject,
         newValues: {} as Prisma.InputJsonObject,
         correlationId,
+        projectId: blockedTask.projectId,
       },
     });
   });
@@ -274,6 +278,7 @@ async function remove(taskId: string, dependencyId: string, ctx: ServiceContext)
     },
   };
   await emitBestEffort(REALTIME_EVENTS.TASK_UPDATED, blockedTask.projectId, ctx.actorId, payload);
+  await enqueueProjectEvaluation(blockedTask.projectId);
 }
 
 /**

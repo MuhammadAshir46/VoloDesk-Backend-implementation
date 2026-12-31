@@ -22,6 +22,7 @@ import {
   type CreateNotificationInput,
   type PendingNotificationEmit,
 } from '../notifications/index.js';
+import { enqueueProjectEvaluation } from '../risks/risk.worker.js';
 import {
   projectsRepository,
   type ListProjectsVisibility,
@@ -270,6 +271,7 @@ export async function create(
           deadline: created.deadline?.toISOString() ?? null,
         } as Prisma.InputJsonObject,
         correlationId,
+        projectId: created.id,
       },
     });
 
@@ -287,6 +289,7 @@ export async function create(
           role: creatorMembership.role,
         } as Prisma.InputJsonObject,
         correlationId,
+        projectId: created.id,
       },
     });
 
@@ -399,6 +402,7 @@ export async function update(
         oldValues: oldValues as Prisma.InputJsonObject,
         newValues: newValues as Prisma.InputJsonObject,
         correlationId,
+        projectId,
       },
     });
 
@@ -445,6 +449,7 @@ export async function archive(projectId: string, ctx: ServiceContext): Promise<P
           oldValues: { status: before.status } as Prisma.InputJsonObject,
           newValues: { status: 'Archived' } as Prisma.InputJsonObject,
           correlationId,
+          projectId,
         },
       });
 
@@ -575,6 +580,7 @@ export async function addMember(
           role: created.role,
         } as Prisma.InputJsonObject,
         correlationId,
+        projectId,
       },
     });
 
@@ -619,6 +625,7 @@ export async function addMember(
   }
 
   await emitPendingNotifications(pendingNotifications, ctx.actorId);
+  await enqueueProjectEvaluation(projectId);
 
   return toProjectMemberDTO(added);
 }
@@ -677,6 +684,7 @@ export async function removeMember(
         } as Prisma.InputJsonObject,
         newValues: {},
         correlationId,
+        projectId,
       },
     });
 
@@ -707,6 +715,7 @@ export async function removeMember(
   });
 
   await emitPendingNotifications(pendingNotifications, ctx.actorId);
+  await enqueueProjectEvaluation(projectId);
 }
 
 /**
@@ -726,7 +735,7 @@ export async function updateMemberRole(
 ): Promise<ProjectMemberDTO> {
   const correlationId = ctx.correlationId ?? randomUUID();
 
-  const { pendingNotifications } = await prisma.$transaction(async (tx) => {
+  const { pendingNotifications, roleChanged } = await prisma.$transaction(async (tx) => {
     const project = await projectsRepository.findById(projectId, tx);
     if (!project) {
       throw new AppError('Project not found', 404, ERROR_CODES.PROJECT_NOT_FOUND);
@@ -738,7 +747,10 @@ export async function updateMemberRole(
     }
 
     if (existing.role === input.role) {
-      return { pendingNotifications: [] as PendingNotificationEmit[] };
+      return {
+        pendingNotifications: [] as PendingNotificationEmit[],
+        roleChanged: false,
+      };
     }
 
     // D6 last-Manager guard
@@ -772,6 +784,7 @@ export async function updateMemberRole(
           role: input.role,
         } as Prisma.InputJsonObject,
         correlationId,
+        projectId,
       },
     });
 
@@ -799,7 +812,7 @@ export async function updateMemberRole(
       ]);
     }
 
-    return { pendingNotifications: pending };
+    return { pendingNotifications: pending, roleChanged: true };
   });
 
   const members = await projectsRepository.listMembers(projectId);
@@ -817,6 +830,9 @@ export async function updateMemberRole(
   }
 
   await emitPendingNotifications(pendingNotifications, ctx.actorId);
+  if (roleChanged) {
+    await enqueueProjectEvaluation(projectId);
+  }
 
   return toProjectMemberDTO(row);
 }

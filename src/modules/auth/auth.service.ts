@@ -29,6 +29,7 @@ import { ERROR_CODES } from '../../core/errors/codes.js';
 import { passwordService } from './password.service.js';
 import { tokenService } from './token.service.js';
 import { authRepository } from './auth.repository.js';
+import { enqueueProjectEvaluation } from '../risks/risk.worker.js';
 import {
   GlobalRole,
   LoginRequest,
@@ -300,7 +301,7 @@ export async function updateProfile(
   input: UpdateProfileRequest,
   ctx: RequestContext,
 ): Promise<UserResponse> {
-  const updatedUser = await prisma.$transaction(async (tx) => {
+  const { updatedUser, capacityChanged } = await prisma.$transaction(async (tx) => {
     const before = await authRepository.findById(userId, tx);
     if (!before) {
       throw new AppError('User not found', 404, ERROR_CODES.USER_NOT_FOUND);
@@ -315,10 +316,11 @@ export async function updateProfile(
       oldValues.fullName = before.fullName;
       newValues.fullName = after.fullName;
     }
-    if (
+
+    const didChangeCapacity =
       input.configuredCapacityHours !== undefined &&
-      input.configuredCapacityHours !== before.configuredCapacityHours
-    ) {
+      input.configuredCapacityHours !== before.configuredCapacityHours;
+    if (didChangeCapacity) {
       oldValues.configuredCapacityHours = before.configuredCapacityHours;
       newValues.configuredCapacityHours = after.configuredCapacityHours;
     }
@@ -337,8 +339,21 @@ export async function updateProfile(
       });
     }
 
-    return after;
+    return { updatedUser: after, capacityChanged: didChangeCapacity };
   });
+
+  if (capacityChanged) {
+    const memberships = await prisma.projectMember.findMany({
+      where: {
+        userId,
+        project: { status: { not: 'Archived' } },
+      },
+      select: { projectId: true },
+    });
+    for (const m of memberships) {
+      await enqueueProjectEvaluation(m.projectId);
+    }
+  }
 
   return toUserResponse(updatedUser);
 }

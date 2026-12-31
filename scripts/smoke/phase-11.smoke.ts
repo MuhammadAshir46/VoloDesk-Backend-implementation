@@ -459,14 +459,30 @@ async function main(): Promise<void> {
 
   await runStep(
     17,
-    'PM list ?projectId=<member-project> -> 200 (pre-11.5: empty allowed)',
+    'PM list ?projectId=<member-project> -> 200, new mutations have projectId',
     async () => {
       const res = await requestJson<AuditLogItem[]>(`/audit?projectId=${projectId}`, {
         token: pmToken,
       });
       assertCondition(res.status === 200, `expected 200, got ${res.status}`);
-      // pre-11.5: data may be empty — new mutation projectId not yet propagated (Phase 11.5 PENDING).
       assertCondition(Array.isArray(res.body.data), 'expected data array');
+      const rows = res.body.data!;
+      // Post-11.5: Step 5 creates Project CREATE + 2 ProjectMember CREATEs (creator + PM)
+      // -> at least 3 project-scoped audit rows, each with projectId === projectId.
+      assertCondition(
+        rows.length >= 3,
+        `expected at least 3 rows (Project + ProjectMember audits), got ${rows.length}`,
+      );
+      for (const row of rows) {
+        assertCondition(
+          row.projectId === projectId,
+          `row.projectId=${String(row.projectId)} !== expected=${projectId}`,
+        );
+      }
+      const hasProjectRow = rows.some(
+        (r) => r.entityType === 'Project' && r.entityId === projectId,
+      );
+      assertCondition(hasProjectRow, 'expected Project CREATE audit row in PM projectId list');
     },
     bestEffortCleanup,
   );

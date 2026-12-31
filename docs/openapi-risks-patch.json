@@ -1,0 +1,550 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Phase 12 — PIRAE Risks API Patch",
+    "version": "1.0.0"
+  },
+  "$comment": "Standalone patch following docs/openapi-audit-patch.json + docs/openapi-analytics-patch.json convention. Base OpenAPI spec is absent from repo (DEC-814 #5 in docs/PHASE_8_DECISION_LOG.md). Shared components inherited from missing base: #/components/schemas/SuccessResponse, #/components/schemas/PaginationMeta, #/components/schemas/ErrorResponse, #/components/responses/Unauthorized, #/components/responses/Forbidden. All endpoints require bearer auth (inherited — no security block). No inline examples — schemas + concise descriptions only.",
+  "paths": {
+    "/api/v1/risks": {
+      "get": {
+        "tags": ["Risks"],
+        "summary": "List risk assessments (E-028 scope-aware)",
+        "description": "Paginated PIRAE risk assessment query. Scope resolved per role: Administrator -> global; Project Manager + ?projectId -> project scope after sequential membership check (404 PROJECT_NOT_FOUND if project missing, 403 AUTHZ_NOT_PROJECT_MEMBER if not a member); Project Manager without ?projectId -> scoped to all member projects; Team Member / Viewer -> 403 AUTHZ_FORBIDDEN. Middleware runs authorize before validate.",
+        "operationId": "listRisks",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "default": 1 },
+            "description": "1-based page number."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 },
+            "description": "Page size (1..100)."
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Filter by project UUID. Triggers E-028 membership verification for Project Managers."
+          },
+          {
+            "name": "riskType",
+            "in": "query",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/RiskType" },
+            "description": "Filter by risk type (WORKLOAD | DELAY | DEPENDENCY | PRIORITY)."
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/RiskSeverity" },
+            "description": "Filter by severity (Low | Medium | High | Critical)."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/RiskStatus" },
+            "description": "Filter by status (Open | Resolved)."
+          },
+          {
+            "name": "taskId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Filter by associated task UUID."
+          },
+          {
+            "name": "affectedUserId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Filter by affected user UUID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated risk assessment list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data", "meta"],
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": { "$ref": "#/components/schemas/RiskAssessmentDTO" }
+                        },
+                        "meta": { "$ref": "#/components/schemas/PaginationMeta" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Project not found when Project Manager supplies a non-existent ?projectId (ErrorResponse with code PROJECT_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error including invalid UUIDs, out-of-range page/limit, or invalid enum values (ErrorResponse with code VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/risks/projects/{projectId}": {
+      "get": {
+        "tags": ["Risks"],
+        "summary": "Get latest risk snapshot for a project",
+        "description": "Returns the latest risk assessments for a project ordered Open first, then Resolved (max 200). Requires Administrator or project-member Project Manager (requireProjectMember middleware; Admin bypasses membership while still checking project existence). Team Member / Viewer receive 403 AUTHZ_FORBIDDEN before parameter validation.",
+        "operationId": "getProjectRisks",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Project UUID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest project risk snapshot (Open first, then Resolved; max 200 items).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": { "$ref": "#/components/schemas/RiskAssessmentDTO" }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Project not found (ErrorResponse with code PROJECT_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid projectId UUID (ErrorResponse with code VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/risks/projects/{projectId}/trends": {
+      "get": {
+        "tags": ["Risks"],
+        "summary": "Get daily UTC risk trend buckets for a project",
+        "description": "Option B enhancement. Returns daily UTC trend buckets generated via PostgreSQL generate_series in ascending date order. Total returned buckets equals days + 1 (inclusive range ending today UTC). Requires Administrator or project-member Project Manager.",
+        "operationId": "getProjectRiskTrends",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Project UUID."
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 7, "maximum": 90, "default": 30 },
+            "description": "Lookback window in days (7..90, default 30). Response contains days + 1 inclusive UTC daily buckets."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daily UTC project risk trends (buckets.length = days + 1, ASC).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/RiskTrendDTO" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Project not found (ErrorResponse with code PROJECT_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid projectId UUID or days outside 7..90 (ErrorResponse with code VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/risks/users/{userId}/workload-global": {
+      "get": {
+        "tags": ["Risks"],
+        "summary": "Get cross-project active workload for a user (Administrator only)",
+        "description": "Administrator-only cross-project workload view (12C-D4 INFO_LEAK prevention). PMs receive 403 AUTHZ_FORBIDDEN. Includes task aggregations across all member non-Archived projects (excluding DONE tasks). Missing or inactive users return 404 USER_NOT_FOUND.",
+        "operationId": "getUserGlobalWorkload",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Target user UUID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cross-project active workload summary sorted by project ratio DESC, projectTitle ASC.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/CrossProjectWorkloadDTO" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "User not found or inactive (ErrorResponse with code USER_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid userId UUID (ErrorResponse with code VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/risks/{riskId}": {
+      "get": {
+        "tags": ["Risks"],
+        "summary": "Fetch single risk assessment detail (INFO_LEAK mitigation)",
+        "description": "Returns a single risk assessment by UUID. Cross-scope Project Manager access returns 404 RISK_NOT_FOUND (INFO_LEAK prevention) — never 403. Missing records also return 404 RISK_NOT_FOUND. Team Member / Viewer receive 403 AUTHZ_FORBIDDEN before parameter validation.",
+        "operationId": "getRiskById",
+        "parameters": [
+          {
+            "name": "riskId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Risk assessment UUID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Single risk assessment record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/RiskAssessmentDTO" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Risk assessment not found or cross-scope Project Manager access (INFO_LEAK prevention; ErrorResponse with code RISK_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid riskId UUID (ErrorResponse with code VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/risks/{riskId}/resolve": {
+      "patch": {
+        "tags": ["Risks"],
+        "summary": "Manually resolve an open risk assessment",
+        "description": "Marks risk Resolved, sets resolvedAt, writes audit row (E-035), emits risk.updated to project room (D5 strict 3-key). Checks project membership before status so non-member Project Managers always receive 404 RISK_NOT_FOUND (INFO_LEAK prevention).",
+        "operationId": "resolveRisk",
+        "parameters": [
+          {
+            "name": "riskId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "Risk assessment UUID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resolved risk assessment record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/SuccessResponse" },
+                    {
+                      "type": "object",
+                      "required": ["data"],
+                      "properties": {
+                        "data": { "$ref": "#/components/schemas/RiskAssessmentDTO" }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Risk assessment not found or cross-scope Project Manager access (INFO_LEAK prevention; ErrorResponse with code RISK_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "409": {
+            "description": "Risk assessment is already resolved (ErrorResponse with code RISK_ALREADY_RESOLVED).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid riskId UUID (ErrorResponse with code VALIDATION_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "RiskType": {
+        "type": "string",
+        "enum": ["WORKLOAD", "DELAY", "DEPENDENCY", "PRIORITY"],
+        "description": "DB CHECK-constrained (migration 20261104155425:37) — ALL-CAPS."
+      },
+      "RiskSeverity": {
+        "type": "string",
+        "enum": ["Low", "Medium", "High", "Critical"],
+        "description": "Title Case — Critical only emitted by WORKLOAD (SRS 3.0 §8.5)."
+      },
+      "RiskStatus": {
+        "type": "string",
+        "enum": ["Open", "Resolved"],
+        "description": "Title Case risk lifecycle status matching DB CHECK constraint."
+      },
+      "RiskAssessmentDTO": {
+        "type": "object",
+        "required": [
+          "id",
+          "projectId",
+          "projectTitle",
+          "riskType",
+          "riskScore",
+          "severity",
+          "reason",
+          "recommendation",
+          "status",
+          "targetKey",
+          "taskId",
+          "taskTitle",
+          "affectedUserId",
+          "affectedUserName",
+          "resolvedAt",
+          "generatedAt"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "projectId": { "type": "string", "format": "uuid" },
+          "projectTitle": { "type": ["string", "null"] },
+          "riskType": { "$ref": "#/components/schemas/RiskType" },
+          "riskScore": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "severity": { "$ref": "#/components/schemas/RiskSeverity" },
+          "reason": { "type": "string" },
+          "recommendation": { "type": "string" },
+          "status": { "$ref": "#/components/schemas/RiskStatus" },
+          "targetKey": { "type": ["string", "null"] },
+          "taskId": { "type": ["string", "null"], "format": "uuid" },
+          "taskTitle": { "type": ["string", "null"] },
+          "affectedUserId": { "type": ["string", "null"], "format": "uuid" },
+          "affectedUserName": { "type": ["string", "null"] },
+          "resolvedAt": { "type": ["string", "null"], "format": "date-time" },
+          "generatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RiskTrendBucket": {
+        "type": "object",
+        "required": [
+          "date",
+          "openCount",
+          "resolvedCount",
+          "criticalCount",
+          "highCount",
+          "mediumCount",
+          "lowCount",
+          "avgScore"
+        ],
+        "properties": {
+          "date": { "type": "string", "description": "ISO-8601 UTC date YYYY-MM-DD." },
+          "openCount": { "type": "integer" },
+          "resolvedCount": { "type": "integer" },
+          "criticalCount": { "type": "integer" },
+          "highCount": { "type": "integer" },
+          "mediumCount": { "type": "integer" },
+          "lowCount": { "type": "integer" },
+          "avgScore": { "type": "integer" }
+        }
+      },
+      "RiskTrendDTO": {
+        "type": "object",
+        "required": ["projectId", "days", "buckets"],
+        "properties": {
+          "projectId": { "type": "string", "format": "uuid" },
+          "days": { "type": "integer" },
+          "buckets": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RiskTrendBucket" }
+          }
+        }
+      },
+      "CrossProjectWorkloadRow": {
+        "type": "object",
+        "required": ["projectId", "projectTitle", "activeTaskCount", "assignedHours", "ratio"],
+        "properties": {
+          "projectId": { "type": "string", "format": "uuid" },
+          "projectTitle": { "type": "string" },
+          "activeTaskCount": { "type": "integer" },
+          "assignedHours": { "type": "number" },
+          "ratio": { "type": "number" }
+        }
+      },
+      "CrossProjectWorkloadDTO": {
+        "type": "object",
+        "required": [
+          "userId",
+          "fullName",
+          "weeklyCapacityHours",
+          "totalAssignedHours",
+          "globalRatio",
+          "severity",
+          "projects"
+        ],
+        "properties": {
+          "userId": { "type": "string", "format": "uuid" },
+          "fullName": { "type": "string" },
+          "weeklyCapacityHours": { "type": "integer" },
+          "totalAssignedHours": { "type": "number" },
+          "globalRatio": { "type": "number" },
+          "severity": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/RiskSeverity" },
+              { "type": "null" }
+            ]
+          },
+          "projects": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CrossProjectWorkloadRow" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -2,8 +2,8 @@
 
 **Document ID:** `PHASE_11_DECISION_LOG`
 **Phase:** 11
-**Chunks:** 11-A, 11-B, 11-C, 11-D, 11-E
-**Status:** FROZEN (11.5 PENDING)
+**Chunks:** 11-A, 11-B, 11-C, 11-D, 11-E, 11.5
+**Status:** FROZEN (COMPLETE — 11.5 completed 2026-12-29)
 
 ---
 
@@ -15,7 +15,7 @@
 | `DEC-11-02` | Migration `20261225120000` — 7 backfill UPDATEs + 2 indexes | **FROZEN** | 11-A |
 | `DEC-11-03` | Append-only immutability via DB triggers | **FROZEN** | 11-A, 11-B |
 | `DEC-11-04` | Read-time sanitization via `sanitizeAuditValue` | **FROZEN** | 11-A, 11-C |
-| `DEC-11-05` | Producer `project_id` propagation deferred to Phase 11.5 | **PENDING (Phase 11.5)** | 11-A, 11-E |
+| `DEC-11-05` | Producer `project_id` propagation (COMPLETED 11.5) | **FROZEN** | 11-A, 11-E, 11.5 |
 | `DEC-11-06` | `ipAddress` / `userAgent` omitted from DTO & validation | **FROZEN** | 11-A |
 | `DEC-11-07` | `AuditAction` as local TS union | **FROZEN** | 11-A |
 | `DEC-11-08` | `AUDIT_NOT_FOUND` error code added | **FROZEN** | 11-A |
@@ -30,6 +30,7 @@
 | `DEC-11-17` | 3 deviations from Sprint 12 `E-029` | **FROZEN** | 11-A |
 | `DEC-11-18` | Rate limiting deferred to Phase 13 | **DEFERRED (references DEC-813)** | 11-C, 11-E |
 | `DEC-11-19` | OpenAPI base spec absent from repo | **FROZEN (references DEC-814 #5)** | 11-E |
+| `DEC-11-20` | 11.5 surgical approach (no refactor to `auditWriter`) | **FROZEN** | 11.5 |
 
 ---
 
@@ -92,8 +93,13 @@
   - Phase 11-A `D5` amendment designates Phase 11.5 mandatory for full Phase 11 sign-off.
 - **Resolution:** Defer write-side propagation to Phase 11.5: add `projectId?: string | null` to `AuditInput` (`audit-writer.ts`), patch 23 sites across 6 files (`tasks.service.ts` 8, `comments.service.ts` 3, `projects.service.ts` 7, `attachments.service.ts` 3 + 2 destructuring updates, `dependency.service.ts` 2), update 4 `audit-writer.test.ts` exact-match assertions, and tighten `11-D` + smoke step 17 assertions.
 - **Rationale:** Decouples documentation and verification of the frozen read surface (`11-A..11-E`) from cross-module write patches, mirroring Phase 10's `10-E -> 10.5` sequence.
-- **Consequences:** Pre-11.5, `?projectId=` returns backfilled historical rows only; smoke step 17 allows empty arrays; full Phase 11 sign-off remains blocked until Phase 11.5 completes.
-- **Status:** `PENDING (Phase 11.5)`
+- **Consequences:** Pre-11.5, `?projectId=` returned backfilled historical rows only. Post-11.5, PM `?projectId=` filters return both historical backfilled rows and new producer mutations.
+- **Completion evidence (Phase 11.5 — 2026-12-29):**
+  - 23 project-scoped sites patched across 5 producer files + `audit-writer.ts` (`11.5-D1`..`D3`).
+  - 4 strict `audit-writer.test.ts` assertions updated (`projectId: null`) + 1 new forwarding test (`7 -> 8`).
+  - Smoke step 17 tightened to assert `rows.length >= 3`, every `row.projectId === projectId`, and `Project` `CREATE` row present.
+  - Producer test impact diagnostic confirmed zero unexpected breaks across `tasks`, `comments`, `projects`, `attachments`, and `dependencies` suites.
+- **Status:** `FROZEN (Completed in Phase 11.5 — 2026-12-29)`
 
 ### `DEC-11-06` — `ipAddress` / `userAgent` omitted from DTO & validation
 
@@ -256,3 +262,18 @@
 - **Rationale:** Matches established repository convention; fabricating a placeholder base spec is out of scope.
 - **Consequences:** JSON syntax is validated with `JSON.parse`; downstream consumers merge with the external base spec.
 - **Status:** `FROZEN (references DEC-814 #5)`
+
+### `DEC-11-20` — 11.5 surgical approach (no refactor of `projects`/`dependencies` to `auditWriter`)
+
+- **Context:** 9 sites in `projects.service.ts` (7) and `dependency.service.ts` (2) use direct `tx.auditLog.create` calls bypassing `auditWriter`. Phase 11.5 must populate `projectId` on those audit rows.
+- **Evidence:**
+  - `src/modules/projects/projects.service.ts` — 7 direct `tx.auditLog.create` sites (`lines 254, 277, 393, 439, 565, 667, 758`).
+  - `src/modules/tasks/dependencies/dependency.service.ts` — 2 direct `tx.auditLog.create` sites (`lines 156, 248`).
+  - `src/core/audit/audit-writer.ts` — accepts `projectId?: string | null` after `11.5-D1`.
+- **Resolution:** Keep all 9 sites as direct `tx.auditLog.create` calls and add `projectId` directly inside `data: { ... }`. Do not migrate them to `auditWriter.record` in Phase 11.5.
+- **Rationale:**
+  - Minimal-diff surgical edits reduce churn and simplify rollback.
+  - Migrating to `auditWriter` introduces write-time `sanitizeAuditValue` behavior, which is unnecessary scope for `projectId` propagation.
+  - Read-time sanitization (`DEC-11-04` / `D4`) already protects all audit consumers.
+- **Consequences:** These 9 sites retain their direct-call pattern; any future `auditWriter` migration is a separate deferred refactor.
+- **Status:** `FROZEN`

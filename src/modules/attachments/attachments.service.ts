@@ -162,20 +162,12 @@ export async function uploadAttachment(input: {
 }): Promise<AttachmentDTO> {
   // Fix 8 + A0.7: Defense-in-depth MIME whitelist
   if (!ALLOWED_MIME_SET.has(input.mimeType)) {
-    throw new AppError(
-      'File type not allowed',
-      422,
-      ERROR_CODES.ATTACHMENT_INVALID_TYPE,
-    );
+    throw new AppError('File type not allowed', 422, ERROR_CODES.ATTACHMENT_INVALID_TYPE);
   }
 
   // Fix 1 + A0.7: Reject zero AND negative fileSize
   if (input.fileSize < 1n) {
-    throw new AppError(
-      'Empty or invalid file size',
-      422,
-      ERROR_CODES.ATTACHMENT_EMPTY,
-    );
+    throw new AppError('Empty or invalid file size', 422, ERROR_CODES.ATTACHMENT_EMPTY);
   }
 
   // A0.7: Reject oversized fileSize
@@ -279,6 +271,7 @@ export async function uploadAttachment(input: {
           fileSize: row.fileSize.toString(),
           originalFilename: row.originalFilename,
         },
+        projectId,
       });
 
       return row;
@@ -383,8 +376,7 @@ export async function listAttachments(input: {
   }
 
   // Fix 2: Manager/Admin see ALL deleted; others see only own deleted
-  const canSeeAllDeleted =
-    input.actorGlobalRole === 'Administrator' || access.role === 'Manager';
+  const canSeeAllDeleted = input.actorGlobalRole === 'Administrator' || access.role === 'Manager';
 
   const { rows, total } = await repo.listByParent(input.parent, input.filters, {
     viewerUserId: input.actorId,
@@ -416,7 +408,11 @@ export async function deleteAttachment(input: {
 
   // Authz checks FIRST — prevents attacker from distinguishing missing vs
   // unauthorized vs already-deleted (anti-enumeration preserved)
-  const { role } = await assertReadAccess(attachment, input.actorId, input.actorGlobalRole);
+  const { projectId, role } = await assertReadAccess(
+    attachment,
+    input.actorId,
+    input.actorGlobalRole,
+  );
   assertDeleteOrRestoreAuthz(attachment, input.actorId, input.actorGlobalRole, role);
 
   if (attachment.deletedAt) {
@@ -439,6 +435,7 @@ export async function deleteAttachment(input: {
         deletedAt: updated.deletedAt?.toISOString() ?? null,
         deletedBy: updated.deletedBy,
       },
+      projectId,
     });
   });
 }
@@ -460,21 +457,20 @@ export async function restoreAttachment(input: {
     throw new NotFoundError('Attachment not found', ERROR_CODES.ATTACHMENT_NOT_FOUND);
   }
 
-  const { role } = await assertReadAccess(attachment, input.actorId, input.actorGlobalRole);
+  const { projectId, role } = await assertReadAccess(
+    attachment,
+    input.actorId,
+    input.actorGlobalRole,
+  );
 
   assertDeleteOrRestoreAuthz(attachment, input.actorId, input.actorGlobalRole, role);
 
   if (!attachment.deletedAt) {
-    throw new ConflictError(
-      'Attachment is not soft-deleted',
-      ERROR_CODES.ATTACHMENT_NOT_DELETED,
-    );
+    throw new ConflictError('Attachment is not soft-deleted', ERROR_CODES.ATTACHMENT_NOT_DELETED);
   }
 
   // Fix 4: 30-day restore window enforcement
-  const cutoff = new Date(
-    Date.now() - SOFT_DELETE_RESTORE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
-  );
+  const cutoff = new Date(Date.now() - SOFT_DELETE_RESTORE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
   if (attachment.deletedAt < cutoff) {
     throw new ConflictError(
       `Restore window expired (${SOFT_DELETE_RESTORE_WINDOW_DAYS} days)`,
@@ -499,6 +495,7 @@ export async function restoreAttachment(input: {
         deletedBy: null,
         restored: true, // Distinguishes restore from generic update
       },
+      projectId,
     });
     return row;
   });

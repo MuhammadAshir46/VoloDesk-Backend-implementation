@@ -63,6 +63,7 @@ import {
   type CreateNotificationInput,
   type PendingNotificationEmit,
 } from '../notifications/index.js';
+import { enqueueProjectEvaluation } from '../risks/risk.worker.js';
 import type {
   AddSubtaskRequest,
   CreateTaskRequest,
@@ -293,6 +294,7 @@ export async function create(
         assigneeIds,
       },
       correlationId,
+      projectId,
     });
 
     let pending: PendingNotificationEmit[] = [];
@@ -345,6 +347,7 @@ export async function create(
   );
 
   await emitPendingNotifications(pendingNotifications, ctx.actorId);
+  await enqueueProjectEvaluation(withAssignees.projectId);
 
   return toTaskDTO(withAssignees);
 }
@@ -422,6 +425,7 @@ export async function update(
       oldValues,
       newValues,
       correlationId,
+      projectId: before.projectId,
     });
 
     let pending: PendingNotificationEmit[] = [];
@@ -485,6 +489,7 @@ export async function update(
   }
 
   await emitPendingNotifications(pendingNotifications, ctx.actorId);
+  await enqueueProjectEvaluation(after.projectId);
 
   return toTaskDTO(after);
 }
@@ -523,6 +528,7 @@ export async function deleteTask(taskId: string, ctx: ServiceContext): Promise<v
       },
       newValues: {},
       correlationId,
+      projectId: task.projectId,
     });
   });
 
@@ -532,6 +538,7 @@ export async function deleteTask(taskId: string, ctx: ServiceContext): Promise<v
   await emitBestEffort(REALTIME_EVENTS.TASK_DELETED, task.projectId, ctx.actorId, payload, [
     projectRoom(task.projectId),
   ]);
+  await enqueueProjectEvaluation(task.projectId);
 }
 
 /**
@@ -598,6 +605,7 @@ export async function updateStatus(
       oldValues: { status: before.status },
       newValues: { status: newStatus },
       correlationId,
+      projectId: before.projectId,
     });
 
     let pending: PendingNotificationEmit[] = [];
@@ -644,6 +652,7 @@ export async function updateStatus(
   ]);
 
   await emitPendingNotifications(pendingNotifications, ctx.actorId);
+  await enqueueProjectEvaluation(after.projectId);
 
   return toTaskDTO(after);
 }
@@ -693,6 +702,7 @@ export async function assign(
       oldValues: {},
       newValues: { taskId, userId },
       correlationId,
+      projectId: task.projectId,
     });
 
     const actor = await tx.user.findUnique({
@@ -742,6 +752,7 @@ export async function assign(
   ]);
 
   await emitPendingNotifications(pendingNotifications, ctx.actorId);
+  await enqueueProjectEvaluation(after.projectId);
 
   return toTaskDTO(after);
 }
@@ -785,6 +796,7 @@ export async function unassign(
       oldValues: { taskId, userId },
       newValues: {},
       correlationId,
+      projectId: task.projectId,
     });
 
     const actor = await tx.user.findUnique({
@@ -834,6 +846,7 @@ export async function unassign(
   ]);
 
   await emitPendingNotifications(pendingNotifications, ctx.actorId);
+  await enqueueProjectEvaluation(after.projectId);
 
   return toTaskDTO(after);
 }
@@ -879,6 +892,7 @@ export async function addSubtask(
       oldValues: { subtasks: current },
       newValues: { subtasks: next },
       correlationId,
+      projectId: task.projectId,
     });
   });
 
@@ -963,6 +977,7 @@ export async function updateSubtask(
       oldValues: { subtasks: current },
       newValues: { subtasks: next },
       correlationId,
+      projectId: task.projectId,
     });
   });
 
