@@ -8,11 +8,20 @@
  *  3. E-035 zero audit_logs writes
  *  4. DC-08 zero mutations to tasks/projects/users
  *  5. Cron fan-out listActiveProjectIds excludes Archived only (Q3)
- *  6. Q1/Q2 negative test: zero notification rows created
- *  7. Re-evaluation idempotency (second call emits zero events and creates zero duplicates)
+ *  6. Re-evaluation idempotency (second call emits zero events and creates zero duplicates)
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
+import {
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  afterEach,
+  vi,
+  type MockInstance,
+} from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../../../src/core/db/prisma.js';
 import * as publisherModule from '../../../src/infra/redis/publisher.js';
@@ -41,8 +50,7 @@ describe('PIRAE Evaluation Integration (Real PostgreSQL)', () => {
       prisma.user.create({
         data: {
           email: `pirae-int-active-${SUFFIX}@fyp.local`,
-          passwordHash:
-            '$2a$12$testplaceholderhashfortestsonly000000000000000000000000',
+          passwordHash: '$2a$12$testplaceholderhashfortestsonly000000000000000000000000',
           fullName: 'Active Engineer',
           globalRole: 'Team Member',
           configuredCapacityHours: 40,
@@ -52,8 +60,7 @@ describe('PIRAE Evaluation Integration (Real PostgreSQL)', () => {
       prisma.user.create({
         data: {
           email: `pirae-int-inactive-${SUFFIX}@fyp.local`,
-          passwordHash:
-            '$2a$12$testplaceholderhashfortestsonly000000000000000000000000',
+          passwordHash: '$2a$12$testplaceholderhashfortestsonly000000000000000000000000',
           fullName: 'Inactive Engineer',
           globalRole: 'Team Member',
           configuredCapacityHours: 40,
@@ -192,9 +199,7 @@ describe('PIRAE Evaluation Integration (Real PostgreSQL)', () => {
         projectId: { in: [projectMainId, projectD13Id] },
       },
     });
-    publishSpy = vi
-      .spyOn(publisherModule, 'publishRealtime')
-      .mockResolvedValue(true);
+    publishSpy = vi.spyOn(publisherModule, 'publishRealtime').mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -298,20 +303,6 @@ describe('PIRAE Evaluation Integration (Real PostgreSQL)', () => {
     expect(activeIds).toContain(projectOnHoldId);
     expect(activeIds).toContain(projectCompletedId);
     expect(activeIds).not.toContain(projectArchivedId);
-  });
-
-  it('Q1/Q2 deferred negative test: creates zero notification rows even for Critical risks', async () => {
-    const before = await prisma.notification.count();
-    await processProjectEvaluation(projectMainId, FIXED_NOW);
-    const after = await prisma.notification.count();
-
-    expect(after).toBe(before);
-
-    // Sanity check: Critical risk WAS persisted so negative assertion is meaningful
-    const criticalCount = await prisma.riskAssessment.count({
-      where: { projectId: projectMainId, severity: 'Critical' },
-    });
-    expect(criticalCount).toBeGreaterThanOrEqual(1);
   });
 
   it('re-evaluation is idempotent and emits zero events on unchanged second run', async () => {

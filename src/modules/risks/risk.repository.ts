@@ -44,6 +44,7 @@ export interface SyncDetectedItem {
 
 export interface SyncUpdatedItem {
   id: string;
+  riskType: RiskType;
   status: 'Open';
   resolvedAt: null;
   severity: RiskSeverity;
@@ -163,6 +164,7 @@ export async function sync(
     if (updateResult.count > 0) {
       updated.push({
         id: prior.id,
+        riskType: candidate.riskType,
         status: 'Open',
         resolvedAt: null,
         severity: candidate.severity,

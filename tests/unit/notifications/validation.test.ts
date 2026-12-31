@@ -67,8 +67,8 @@ describe('Notifications Validation Schemas', () => {
     expect(result.success).toBe(false);
   });
 
-  it('accepts all 8 frozen notification types', () => {
-    expect(NOTIFICATION_TYPES).toHaveLength(8);
+  it('accepts all 9 notification types (8 frozen + RISK_CRITICAL)', () => {
+    expect(NOTIFICATION_TYPES).toHaveLength(9);
     for (const type of NOTIFICATION_TYPES) {
       const result = listNotificationsQuerySchema.safeParse({ type });
       expect(result.success).toBe(true);
@@ -182,4 +182,3 @@ describe('Notifications Validation Schemas', () => {
     });
   });
 });
-

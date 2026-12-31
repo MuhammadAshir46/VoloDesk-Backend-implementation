@@ -30,11 +30,11 @@ bootstrap()
     }
 
     // Phase 12-B: PIRAE evaluation worker + daily cron fan-out (non-fatal)
-      try {
-        await startPiraeWorker();
-      } catch (err: unknown) {
-        logger.warn({ err }, 'PIRAE worker failed to start (non-fatal)');
-      }
+    try {
+      await startPiraeWorker();
+    } catch (err: unknown) {
+      logger.warn({ err }, 'PIRAE worker failed to start (non-fatal)');
+    }
 
     process.on('SIGTERM', () => {
       void (async () => {
@@ -64,7 +64,7 @@ bootstrap()
     process.on('unhandledRejection', (reason: unknown) => {
       logger.fatal({ reason: sanitizeBootstrapError(reason) }, 'Unhandled rejection');
       void (async () => {
-
+        await stopPiraeWorker();
         await stopAttachmentsCleanupWorker();
         await stopRetentionWorker();
         await shutdown('unhandledRejection');
@@ -75,4 +75,3 @@ bootstrap()
     logger.fatal({ err: sanitizeBootstrapError(err) }, 'Bootstrap failed');
     process.exit(1);
   });
-

@@ -192,6 +192,7 @@ describe('risk.repository (Real PostgreSQL)', () => {
     expect(second.updated).toHaveLength(1);
     expect(second.updated[0]).toEqual({
       id: initial.detected[0]!.id,
+      riskType: 'WORKLOAD',
       status: 'Open',
       resolvedAt: null,
       severity: 'High',

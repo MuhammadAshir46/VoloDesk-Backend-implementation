@@ -6,18 +6,31 @@
  * Frozen decisions:
  *  - 12B-D1 / Q5: Queue + worker + cron + runners combined in one module
  *  - 12B-D3: `__setPiraeWorkerForceStartForTest` hook bypasses frozen `env.NODE_ENV`
- *  - 12B-D5: Q1/Q2 DEFERRED — zero notification imports or dispatches
+ *  - 12B-D5 / DEC-12x-01..05: Critical risk inbox notifications wired post-sync via
+ *    `notifications` barrel (active project Managers only, 24h cooldown DB dedupe)
  *  - 12B-D6 / D12: `stopPiraeWorker()` closes worker + queue only, NEVER `closeBullmqConnection()`
  *  - E-035: Zero audit_logs writes
  */
 
 import { Queue, Worker, type Job, type JobsOptions } from 'bullmq';
 import { env } from '../../config/env.js';
+import { prisma } from '../../core/db/prisma.js';
 import { logger } from '../../core/logger/index.js';
 import { getBullmqConnection } from '../../infra/redis/bullmq.js';
+import {
+  createInTransaction,
+  emitPendingNotifications,
+  type CreateNotificationInput,
+  type RiskCriticalNotificationPayload,
+} from '../notifications/index.js';
 import { evaluateProject, listActiveProjectIds } from './risk.evaluator.js';
-import { publishRiskDetected, publishRiskUpdated } from './risk.publisher.js';
-import { sync } from './risk.repository.js';
+import {
+  PIRAE_SYSTEM_ACTOR_ID,
+  publishRiskDetected,
+  publishRiskUpdated,
+} from './risk.publisher.js';
+import { sync, type SyncResult } from './risk.repository.js';
+import type { RiskSeverity } from './risk.types.js';
 
 const PIRAE_QUEUE_NAME = 'pirae';
 const JOB_EVALUATE_PROJECT = 'evaluate:project';
@@ -51,9 +64,149 @@ export function __setPiraeWorkerForceStartForTest(v: boolean | null): void {
   __forceStartForTest = v;
 }
 
+const CRITICAL_NOTIFY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Evaluates a single project, synchronizes `risk_assessments`, and emits strict
- * D5 real-time events. Zero audit writes (E-035). Zero notifications (Q1/Q2 deferred).
+ * Phase 12.x-BE — Dispatch `RISK_CRITICAL` inbox notifications to active
+ * project Managers when a Critical risk is detected or escalated.
+ *
+ * Best-effort: any failure is logged and swallowed — never fails or retries
+ * the BullMQ evaluation job. Zero audit_logs writes (E-035). Zero operational
+ * table mutations (DC-08).
+ */
+async function notifyCriticalRisks(
+  projectId: string,
+  result: SyncResult,
+  now: Date,
+): Promise<void> {
+  try {
+    // Trigger filter — Critical detected OR escalated to Critical
+    const criticalItems = [
+      ...result.detected
+        .filter((d) => d.severity === 'Critical')
+        .map((d) => ({
+          id: d.id,
+          riskType: d.riskType,
+          reason: d.reason,
+          trigger: 'detected' as const,
+          priorSeverity: undefined as RiskSeverity | undefined,
+        })),
+      ...result.updated
+        .filter((u) => u.severity === 'Critical' && u.priorSeverity !== 'Critical')
+        .map((u) => ({
+          id: u.id,
+          riskType: u.riskType,
+          reason: u.reason,
+          trigger: 'escalated' as const,
+          priorSeverity: u.priorSeverity,
+        })),
+    ];
+
+    // Fast path — zero DB queries when no Critical activity
+    if (criticalItems.length === 0) {
+      return;
+    }
+
+    // Active project Manager recipients (Q1 — DEC-12x-02)
+    const recipients = await prisma.projectMember.findMany({
+      where: {
+        projectId,
+        role: 'Manager',
+        user: { isActive: true },
+      },
+      select: { userId: true },
+    });
+
+    if (recipients.length === 0) {
+      logger.debug(
+        { projectId },
+        'PIRAE critical risk notification: no active PM recipients (skipped)',
+      );
+      return;
+    }
+
+    // Load project title (may be null if deleted between sync and notify)
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { title: true },
+    });
+
+    if (!project) {
+      logger.warn({ projectId }, 'PIRAE critical risk notification: project not found (skipped)');
+      return;
+    }
+
+    const recipientIds = recipients.map((r) => r.userId);
+    const riskIds = criticalItems.map((c) => c.id);
+    const cooldownCutoff = new Date(now.getTime() - CRITICAL_NOTIFY_COOLDOWN_MS);
+
+    // 24h cooldown DB dedupe (Q2 — DEC-12x-04) + insert inside transaction
+    const pending = await prisma.$transaction(async (tx) => {
+      const recentRows = await tx.$queryRaw<Array<{ userId: string; riskId: string }>>`
+        SELECT
+          user_id AS "userId",
+          payload->>'riskId' AS "riskId"
+        FROM notifications
+        WHERE user_id = ANY(${recipientIds}::uuid[])
+          AND type = 'RISK_CRITICAL'
+          AND created_at >= ${cooldownCutoff}::timestamptz
+          AND payload->>'riskId' = ANY(${riskIds}::text[])
+      `;
+
+      const suppressed = new Set(recentRows.map((r) => `${r.userId}:${r.riskId}`));
+
+      const inputs: CreateNotificationInput[] = [];
+      for (const recipient of recipients) {
+        for (const item of criticalItems) {
+          const key = `${recipient.userId}:${item.id}`;
+          if (suppressed.has(key)) {
+            continue;
+          }
+
+          const payload: RiskCriticalNotificationPayload = {
+            projectId,
+            projectTitle: project.title,
+            riskId: item.id,
+            riskType: item.riskType,
+            severity: 'Critical',
+            reason: item.reason,
+            trigger: item.trigger,
+            ...(item.priorSeverity !== undefined && {
+              priorSeverity: item.priorSeverity,
+            }),
+            actorId: PIRAE_SYSTEM_ACTOR_ID,
+            actorName: 'PIRAE',
+          };
+
+          inputs.push({
+            userId: recipient.userId,
+            type: 'RISK_CRITICAL',
+            payload,
+            dedupeKey: item.id,
+          });
+        }
+      }
+
+      if (inputs.length === 0) {
+        return [];
+      }
+
+      return createInTransaction(tx, PIRAE_SYSTEM_ACTOR_ID, inputs);
+    });
+
+    // Post-commit best-effort emit (only if there was something to emit)
+    if (pending.length > 0) {
+      await emitPendingNotifications(pending, PIRAE_SYSTEM_ACTOR_ID);
+    }
+  } catch (err: unknown) {
+    logger.warn({ err, projectId }, 'PIRAE critical risk notification failed (non-fatal)');
+  }
+}
+
+/**
+ * Evaluates a single project, synchronizes `risk_assessments`, emits strict
+ * D5 real-time events, and dispatches best-effort `RISK_CRITICAL` inbox
+ * notifications (Phase 12.x-BE). Zero audit writes (E-035).
  */
 export async function processProjectEvaluation(
   projectId: string,
@@ -86,6 +239,9 @@ export async function processProjectEvaluation(
       resolvedAt: item.resolvedAt,
     });
   }
+
+  // Phase 12.x-BE: dispatch Critical risk inbox notifications (best-effort)
+  await notifyCriticalRisks(projectId, result, now);
 }
 
 /**

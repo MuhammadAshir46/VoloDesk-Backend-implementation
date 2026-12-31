@@ -14,11 +14,11 @@ import * as retentionModule from '../../../src/modules/notifications/notificatio
 import * as typesModule from '../../../src/modules/notifications/notifications.types.js';
 
 describe('Notifications Module Coverage Matrix & Frozen Contracts', () => {
-  it('NOTIFICATION_TYPES has exactly 8 frozen notification types', () => {
-    expect(typesModule.NOTIFICATION_TYPES).toHaveLength(8);
+  it('NOTIFICATION_TYPES has exactly 9 notification types (8 frozen + RISK_CRITICAL)', () => {
+    expect(typesModule.NOTIFICATION_TYPES).toHaveLength(9);
   });
 
-  it('NOTIFICATION_TYPES matches exact frozen Phase 8 enum values', () => {
+  it('NOTIFICATION_TYPES matches exact frozen Phase 8 enum values plus RISK_CRITICAL', () => {
     expect([...typesModule.NOTIFICATION_TYPES].sort()).toEqual(
       [
         'COMMENT_MENTION',
@@ -26,6 +26,7 @@ describe('Notifications Module Coverage Matrix & Frozen Contracts', () => {
         'PROJECT_MEMBER_ADDED',
         'PROJECT_MEMBER_REMOVED',
         'PROJECT_MEMBER_ROLE_UPDATED',
+        'RISK_CRITICAL',
         'TASK_ASSIGNED',
         'TASK_STATUS_CHANGED',
         'TASK_UNASSIGNED',

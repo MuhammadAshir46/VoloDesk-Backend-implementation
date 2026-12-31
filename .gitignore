@@ -37,3 +37,29 @@ Thumbs.db
 
 # Prisma local artifacts
 prisma/*.db
+
+# ===== Phase 13 — Docker / deployment =====
+docker/.env.production
+docker/.env.production.local
+docker/nginx/prod/certs/
+docker/nginx/prod/conf.d/upstream-active.conf
+.secrets/
+docker/secrets/
+
+# TLS certificates (self-signed local + Let's Encrypt)
+*.pem
+*.key
+*.crt
+*.csr
+
+# Backup artifacts
+backups/
+*.dump
+*.sql.gz
+
+# ===== Phase 14 — Performance harness =====
+perf/last-seed.json
+perf/results/
+perf/k6/fixtures/*.pdf
+perf/k6/fixtures/*.png
+perf/k6/fixtures/*.txt

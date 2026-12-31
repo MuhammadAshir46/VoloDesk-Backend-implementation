@@ -13,21 +13,37 @@ export function createApp(): Express {
   const app = express();
 
   // 1. Security Headers (NFR-SEC-07: HSTS, XFO, XCTO, CSP)
+  // 1. Security Headers (NFR-SEC-07)
   app.use(
     helmet({
+      // HSTS is owned by Nginx.
+      strictTransportSecurity: false,
+
+      // Explicit CSP policy aligned with Sprint 13.
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:', 'blob:'],
-          connectSrc: ["'self'", 'ws:', 'wss:'],
+          connectSrc: ["'self'", 'https:', 'wss:'],
+          fontSrc: ["'self'", 'data:'],
+          frameAncestors: ["'none'"],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
         },
       },
+
+      // Explicit NFR-SEC-07 values.
+      xFrameOptions: { action: 'deny' },
+      referrerPolicy: {
+        policy: 'strict-origin-when-cross-origin',
+      },
+
       crossOriginEmbedderPolicy: false,
     }),
   );
-
   // 2. CORS (NFR-SEC-05)
   const allowedOrigins = normalizeCorsOrigins(env.CORS_ORIGIN, {
     allowWildcard: env.NODE_ENV !== 'production',

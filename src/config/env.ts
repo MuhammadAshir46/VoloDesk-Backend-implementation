@@ -125,6 +125,10 @@ const baseEnvSchema = z.object({
     )
     .default(DEV_DEFAULTS.REDIS_JTI_DB),
   REDIS_PASSWORD: z.string().optional(),
+  // Phase 13 D3: allow plain redis:// in production for internal-network-only
+  // deployments (e.g., single-host Docker with internal: true bridge network).
+  // Default false — prod requires rediss:// unless explicitly overridden.
+  REDIS_ALLOW_PLAIN_IN_PROD: envBooleanSchema.default(false),
 
   // JWT & Cryptography (CA-06, DC-10)
   JWT_ACCESS_SECRET: z.string().optional(),
@@ -201,20 +205,20 @@ export const envSchema = baseEnvSchema
         path: ['REDIS_URL'],
         message: 'Invalid value for REDIS_URL: required in production',
       });
-    } else if (isProd) {
-      if (!parseUrlWithProtocols(redisUrl, ['rediss:'])) {
+    } else {
+      // Phase 13 D3: REDIS_ALLOW_PLAIN_IN_PROD=true permits plain redis:// in prod
+      // for internal-network-only deployments (documented — decision log).
+      const requireRedisTls = isProd && !data.REDIS_ALLOW_PLAIN_IN_PROD;
+      const allowedProtocols = requireRedisTls ? ['rediss:'] : ['redis:', 'rediss:'];
+      if (!parseUrlWithProtocols(redisUrl, allowedProtocols)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['REDIS_URL'],
-          message: 'Invalid value for REDIS_URL: must use rediss:// in production',
+          message: requireRedisTls
+            ? 'Invalid value for REDIS_URL: must use rediss:// in production (set REDIS_ALLOW_PLAIN_IN_PROD=true to allow plain redis:// on internal network)'
+            : 'Invalid value for REDIS_URL: must be a redis:// or rediss:// URL',
         });
       }
-    } else if (!parseUrlWithProtocols(redisUrl, ['redis:', 'rediss:'])) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['REDIS_URL'],
-        message: 'Invalid value for REDIS_URL: must be a redis:// or rediss:// URL',
-      });
     }
 
     // 5. JWT secrets validation
@@ -325,6 +329,7 @@ export const envSchema = baseEnvSchema
       REDIS_DB: data.REDIS_DB,
       REDIS_JTI_DB: data.REDIS_JTI_DB,
       REDIS_PASSWORD: data.REDIS_PASSWORD,
+      REDIS_ALLOW_PLAIN_IN_PROD: data.REDIS_ALLOW_PLAIN_IN_PROD,
       JWT_ACCESS_SECRET: data.JWT_ACCESS_SECRET ?? DEV_DEFAULTS.JWT_ACCESS_SECRET,
       JWT_ACCESS_EXPIRES_IN: data.JWT_ACCESS_EXPIRES_IN,
       JWT_REFRESH_SECRET: data.JWT_REFRESH_SECRET ?? DEV_DEFAULTS.JWT_REFRESH_SECRET,
@@ -379,6 +384,18 @@ export function formatEnvValidationError(error: z.ZodError): string {
 }
 
 let parsedEnv: Env;
+
+// In non-production dev environments, normalize a scheme-less Postgres DSN
+// (e.g. injected without the `postgresql://` prefix) so startup does not abort.
+const rawDbUrl = process.env.DATABASE_URL?.trim();
+if (
+  process.env.NODE_ENV !== 'production' &&
+  rawDbUrl &&
+  !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawDbUrl) &&
+  rawDbUrl.includes('@')
+) {
+  process.env.DATABASE_URL = `postgresql://${rawDbUrl}`;
+}
 
 try {
   parsedEnv = envSchema.parse(process.env);

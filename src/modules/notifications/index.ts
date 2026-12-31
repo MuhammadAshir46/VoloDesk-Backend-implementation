@@ -13,6 +13,7 @@ export {
   type ListNotificationsFilters,
   type PendingNotificationEmit,
   type CreateNotificationInput,
+  type RiskCriticalNotificationPayload,
   type MappableNotificationRow,
 } from './notifications.types.js';
 
