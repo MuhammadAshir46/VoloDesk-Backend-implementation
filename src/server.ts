@@ -8,6 +8,10 @@ import {
 } from './modules/attachments/index.js';
 
 import { startPiraeWorker, stopPiraeWorker } from './modules/risks/risk.worker.js';
+import {
+  startRiskRetentionWorker,
+  stopRiskRetentionWorker,
+} from './modules/risks/risk.retention.js';
 
 bootstrap()
   .then(async () => {
@@ -17,6 +21,16 @@ bootstrap()
       startRetentionWorker();
     } catch (err: unknown) {
       logger.warn({ err }, 'Failed to start retention worker (non-fatal, HTTP server continues)');
+    }
+
+    // Phase 13-C: risk_assessments retention worker (non-fatal, Resolved-only >= 12 months)
+    try {
+      startRiskRetentionWorker();
+    } catch (err: unknown) {
+      logger.warn(
+        { err },
+        'Failed to start risk retention worker (non-fatal, HTTP server continues)',
+      );
     }
 
     // Package F: attachments cleanup workers (non-fatal, like retention)
@@ -40,6 +54,7 @@ bootstrap()
       void (async () => {
         await stopPiraeWorker();
         await stopAttachmentsCleanupWorker();
+        await stopRiskRetentionWorker();
         await stopRetentionWorker();
         await shutdown('SIGTERM');
       })();
@@ -48,6 +63,7 @@ bootstrap()
       void (async () => {
         await stopPiraeWorker();
         await stopAttachmentsCleanupWorker();
+        await stopRiskRetentionWorker();
         await stopRetentionWorker();
         await shutdown('SIGINT');
       })();
@@ -57,6 +73,7 @@ bootstrap()
       void (async () => {
         await stopPiraeWorker();
         await stopAttachmentsCleanupWorker();
+        await stopRiskRetentionWorker();
         await stopRetentionWorker();
         await shutdown('uncaughtException');
       })();
@@ -66,6 +83,7 @@ bootstrap()
       void (async () => {
         await stopPiraeWorker();
         await stopAttachmentsCleanupWorker();
+        await stopRiskRetentionWorker();
         await stopRetentionWorker();
         await shutdown('unhandledRejection');
       })();

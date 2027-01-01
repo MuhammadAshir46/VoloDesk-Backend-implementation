@@ -78,7 +78,7 @@ export class AccountLockedError extends AppError {
 }
 
 export class RateLimitExceededError extends AppError {
-  constructor(message: string = 'Rate limit exceeded (100 requests per 15-minute window)') {
+  constructor(message: string = 'Rate limit exceeded (100 requests per 1-minute window)') {
     super(message, 429, ERROR_CODES.RATE_LIMIT_EXCEEDED);
   }
 }

@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "start": "tsx src/server.ts",
+    "start": "PORT=3000 tsx src/server.ts",
+    "build:frontend": "npm --prefix frontend run build",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
@@ -27,6 +28,7 @@
     "smoke:phase-10": "tsx scripts/smoke/phase-10.smoke.ts",
     "smoke:phase-11": "tsx scripts/smoke/phase-11.smoke.ts",
     "smoke:phase-12": "tsx scripts/smoke/phase-12.smoke.ts",
+    "smoke:phase-13": "tsx scripts/smoke/phase-13.smoke.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",

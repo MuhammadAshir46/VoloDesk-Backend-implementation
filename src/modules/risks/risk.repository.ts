@@ -438,6 +438,42 @@ export async function getCrossProjectWorkloadSource(
   return { user, projects };
 }
 
+/**
+ * Deletes a bounded batch of `Resolved` risk_assessments older than `cutoff`
+ * (SRS §6.3, line 899 — >= 12 months). NEVER deletes `Open` rows.
+ */
+export async function deleteResolvedOlderThanBatch(
+  cutoff: Date,
+  batchSize: number,
+): Promise<number> {
+  if (batchSize <= 0) {
+    return 0;
+  }
+
+  const batch = await prisma.riskAssessment.findMany({
+    where: {
+      status: 'Resolved',
+      OR: [
+        { resolvedAt: { not: null, lt: cutoff } },
+        { resolvedAt: null, generatedAt: { lt: cutoff } },
+      ],
+    },
+    select: { id: true },
+    take: batchSize,
+  });
+
+  if (batch.length === 0) {
+    return 0;
+  }
+
+  assertRiskOnlyWrite('risk_assessments', 'DELETE');
+  const result = await prisma.riskAssessment.deleteMany({
+    where: { id: { in: batch.map((row) => row.id) } },
+  });
+
+  return result.count;
+}
+
 export const riskRepository = {
   sync,
   list,
@@ -447,6 +483,7 @@ export const riskRepository = {
   resolveOpenById,
   getDailyTrendsByProject,
   getCrossProjectWorkloadSource,
+  deleteResolvedOlderThanBatch,
 } as const;
 
 export type RiskRepository = typeof riskRepository;

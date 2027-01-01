@@ -8,6 +8,7 @@
 import { Router } from 'express';
 import { validate } from '../../core/middleware/validate.js';
 import { authenticate } from '../../core/middleware/authenticate.js';
+import { authRateLimit } from '../../core/middleware/rateLimit.js';
 import {
   LoginRequestSchema,
   RefreshRequestSchema,
@@ -23,9 +24,19 @@ export const authRouter = Router();
 // Public Endpoints
 // ============================================================================
 
-authRouter.post('/login', validate({ body: LoginRequestSchema }), authController.login);
+authRouter.post(
+  '/login',
+  authRateLimit,
+  validate({ body: LoginRequestSchema }),
+  authController.login,
+);
 
-authRouter.post('/refresh', validate({ body: RefreshRequestSchema }), authController.refresh);
+authRouter.post(
+  '/refresh',
+  authRateLimit,
+  validate({ body: RefreshRequestSchema }),
+  authController.refresh,
+);
 
 /**
  * Errata E-007: Logout accepts refreshToken in body and does not require

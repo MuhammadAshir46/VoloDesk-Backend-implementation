@@ -12,8 +12,10 @@ import { healthRouter } from './routes/health.js';
 export function createApp(): Express {
   const app = express();
 
+  // Trust single Nginx reverse proxy hop so req.ip reflects X-Forwarded-For (DEC-13-05)
+  app.set('trust proxy', 1);
+
   // 1. Security Headers (NFR-SEC-07: HSTS, XFO, XCTO, CSP)
-  // 1. Security Headers (NFR-SEC-07)
   app.use(
     helmet({
       // HSTS is owned by Nginx.

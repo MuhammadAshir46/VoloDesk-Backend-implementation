@@ -92,6 +92,7 @@ export class RedisInfrastructure {
 
   private createClient(name: RedisClientName): Redis {
     const client = new Redis(this.url, {
+      db: name === 'jti' ? env.REDIS_JTI_DB : env.REDIS_DB,
       maxRetriesPerRequest: 3,
       enableReadyCheck: true,
       lazyConnect: false,
@@ -207,7 +208,9 @@ export class RedisInfrastructure {
       const onError = (err: unknown): void => {
         if (isFatalAuthError(err)) {
           const sanitized = sanitizeRedisError(err);
-          finishReject(new Error(`Redis client "${name}" authentication failed: ${sanitized.message}`));
+          finishReject(
+            new Error(`Redis client "${name}" authentication failed: ${sanitized.message}`),
+          );
         }
       };
 

@@ -42,7 +42,7 @@ prisma/*.db
 docker/.env.production
 docker/.env.production.local
 docker/nginx/prod/certs/
-docker/nginx/prod/conf.d/upstream-active.conf
+docker/nginx/prod/conf.d/upstream-active.inc
 .secrets/
 docker/secrets/
 

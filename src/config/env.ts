@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import { z } from 'zod';
 import { normalizeCorsOrigins } from './cors-origins.js';
+import { RATE_LIMIT_POLICY } from './policy.js';
 
 // Load environment variables from .env
 dotenv.config();
@@ -157,6 +158,14 @@ const baseEnvSchema = z.object({
     .pipe(z.number().int().positive('STORAGE_MAX_FILE_SIZE_BYTES must be positive'))
     .default(10485760),
   ATTACHMENTS_ENABLED: envBooleanSchema.default(false),
+
+  // Rate Limiting (NFR-SEC-08) — optional overrides defaulting to policy.ts
+  RATE_LIMIT_MAX: strictIntSchema
+    .pipe(z.number().int().positive('RATE_LIMIT_MAX must be positive'))
+    .default(RATE_LIMIT_POLICY.MAX_REQUESTS),
+  RATE_LIMIT_WINDOW_MS: strictIntSchema
+    .pipe(z.number().int().positive('RATE_LIMIT_WINDOW_MS must be positive'))
+    .default(RATE_LIMIT_POLICY.WINDOW_MS),
 });
 
 export const envSchema = baseEnvSchema
@@ -342,6 +351,8 @@ export const envSchema = baseEnvSchema
       STORAGE_LOCAL_PATH: data.STORAGE_LOCAL_PATH,
       STORAGE_MAX_FILE_SIZE_BYTES: data.STORAGE_MAX_FILE_SIZE_BYTES,
       ATTACHMENTS_ENABLED: data.ATTACHMENTS_ENABLED,
+      RATE_LIMIT_MAX: data.RATE_LIMIT_MAX,
+      RATE_LIMIT_WINDOW_MS: data.RATE_LIMIT_WINDOW_MS,
     };
   });
 

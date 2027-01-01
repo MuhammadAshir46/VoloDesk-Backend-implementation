@@ -12,11 +12,15 @@ import { attachmentsRouter } from '../modules/attachments/index.js';
 import { analyticsRouter } from '../modules/analytics/index.js';
 import { auditRouter } from '../modules/audit/index.js';
 import { risksRouter } from '../modules/risks/index.js';
+import { apiRateLimit } from '../core/middleware/rateLimit.js';
 
 export const v1Router = Router();
 
-// Mount health checks explicitly at /health
+// Mount health checks explicitly at /health (exempt from global rate limit)
 v1Router.use('/health', healthRouter);
+
+// Global API v1 rate limiter (DEC-813 / FR-API-10 / NFR-SEC-08)
+v1Router.use(apiRateLimit);
 
 // Authentication & session routes
 v1Router.use('/auth', authRouter);

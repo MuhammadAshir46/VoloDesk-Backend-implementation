@@ -1,0 +1,52 @@
+# Dependencies (installed in Dockerfile)
+node_modules
+
+# Env files (mounted at runtime, not baked)
+.env
+.env.*
+docker/.env.production
+docker/.env.production.example
+
+# Dev tooling
+.git
+.gitignore
+.vscode
+.idea
+*.swp
+
+# Build artifacts (not used — D1 uses tsx)
+dist
+build
+coverage
+
+# Tests (not needed in runtime image)
+tests
+**/*.test.ts
+
+# Docs (not needed at runtime)
+docs
+*.md
+!README.md
+
+# Perf harness (Phase 14)
+perf
+
+# Local backup / temp
+backups
+*.dump
+*.sql.gz
+*.log
+logs
+uploads
+
+# Certificates (mounted at runtime)
+*.pem
+*.key
+*.crt
+docker/nginx/prod/certs
+
+# Migration data
+prisma/*.db
+
+# Scripts (host-only, mounted at runtime for ops containers)
+scripts

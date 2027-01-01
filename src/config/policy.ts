@@ -97,11 +97,13 @@ export const PIRAE_THRESHOLDS = {
 } as const;
 
 /**
- * SRS NFR-SEC-08 — Rate limit policy constants (retained for Phase 13 hardening).
+ * SRS NFR-SEC-08 — Rate limit policy constants (aligned with Nginx api_limit / auth_limit).
  */
 export const RATE_LIMIT_POLICY = {
-  WINDOW_MS: 15 * 60 * 1000,
+  WINDOW_MS: 60 * 1000, // 1 minute (aligned with Nginx api_limit)
   MAX_REQUESTS: 100,
+  AUTH_WINDOW_MS: 60 * 1000, // 1 minute (aligned with Nginx auth_limit)
+  AUTH_MAX_REQUESTS: 10,
 } as const;
 
 /**
