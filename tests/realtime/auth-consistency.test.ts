@@ -82,7 +82,6 @@ describe('Package C — HTTP & Socket.IO Auth Consistency + auth:revoke (F06)', 
     if (createdUserIds.length > 0) {
       await Promise.all(createdUserIds.map((id) => deleteTempUser(id)));
     }
-    await prisma.$disconnect();
   });
 
   async function createTrackedUser(): Promise<TempUser> {

@@ -24,6 +24,7 @@ export interface RedisInfrastructureOptions {
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
 const DEFAULT_MAX_RETRIES = 5;
+const BACKOFF_CAP_MS = 2000;
 const HEALTH_PING_TIMEOUT_MS = 3000;
 const DISCONNECT_QUIT_TIMEOUT_MS = 2000;
 
@@ -69,6 +70,9 @@ export class RedisInfrastructure {
   private connectPromise: Promise<void> | null = null;
   private disconnectPromise: Promise<void> | null = null;
   private connected = false;
+  private shuttingDown = false;
+  private readonly hasBeenReady = new Set<RedisClientName>();
+  private readonly fatalAuthClients = new Set<RedisClientName>();
 
   constructor(options: RedisInfrastructureOptions = {}) {
     this.url = options.url ?? env.REDIS_URL;
@@ -98,10 +102,30 @@ export class RedisInfrastructure {
       lazyConnect: false,
       connectTimeout: this.connectTimeoutMs,
       retryStrategy: (times: number) => {
-        if (times > this.maxRetries) {
+        // Intentional shutdown: never reconnect.
+        if (this.shuttingDown) {
           return null;
         }
-        return Math.min(100 * Math.pow(2, times - 1), 2000);
+
+        // Fatal auth error: never reconnect (loop hazard).
+        if (this.fatalAuthClients.has(name)) {
+          return null;
+        }
+
+        // Overflow-safe exponential backoff, capped at BACKOFF_CAP_MS.
+        const cappedExp = Math.min(Math.max(times - 1, 0), 5);
+        const backoff = Math.min(100 * Math.pow(2, cappedExp), BACKOFF_CAP_MS);
+
+        // Startup phase (never reached ready): preserve fail-fast cap.
+        if (!this.hasBeenReady.has(name)) {
+          if (times > this.maxRetries) {
+            return null;
+          }
+          return backoff;
+        }
+
+        // Runtime recovery: retry indefinitely with bounded backoff.
+        return backoff;
       },
     });
 
@@ -113,6 +137,7 @@ export class RedisInfrastructure {
     const depKey = CLIENT_TO_DEP[name];
 
     client.on('ready', () => {
+      this.hasBeenReady.add(name);
       healthRegistry.setDependency(depKey, 'up');
     });
 
@@ -127,6 +152,10 @@ export class RedisInfrastructure {
     });
 
     client.on('error', (err: unknown) => {
+      if (isFatalAuthError(err)) {
+        this.fatalAuthClients.add(name);
+        client.disconnect(false);
+      }
       this.connected = false;
       healthRegistry.setDependency(depKey, 'down');
       logger.warn({ client: name, err: sanitizeRedisError(err) }, 'Redis error');
@@ -332,6 +361,8 @@ export class RedisInfrastructure {
   }
 
   public async disconnectAll(): Promise<void> {
+    this.shuttingDown = true;
+
     if (this.disconnectPromise) {
       return this.disconnectPromise;
     }

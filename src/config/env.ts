@@ -125,7 +125,9 @@ const baseEnvSchema = z.object({
       z.number().int().min(0, 'REDIS_JTI_DB must be >= 0').max(15, 'REDIS_JTI_DB must be <= 15'),
     )
     .default(DEV_DEFAULTS.REDIS_JTI_DB),
-  REDIS_PASSWORD: z.string().optional(),
+  // REDIS_PASSWORD was removed — Node.js reads auth from REDIS_URL.
+  // The Redis container itself still uses REDIS_PASSWORD via
+  // ops/provision-secrets.sh and docker/docker-compose.prod.yml.
   // Phase 13 D3: allow plain redis:// in production for internal-network-only
   // deployments (e.g., single-host Docker with internal: true bridge network).
   // Default false — prod requires rediss:// unless explicitly overridden.
@@ -337,7 +339,6 @@ export const envSchema = baseEnvSchema
       REDIS_URL: data.REDIS_URL ?? DEV_DEFAULTS.REDIS_URL,
       REDIS_DB: data.REDIS_DB,
       REDIS_JTI_DB: data.REDIS_JTI_DB,
-      REDIS_PASSWORD: data.REDIS_PASSWORD,
       REDIS_ALLOW_PLAIN_IN_PROD: data.REDIS_ALLOW_PLAIN_IN_PROD,
       JWT_ACCESS_SECRET: data.JWT_ACCESS_SECRET ?? DEV_DEFAULTS.JWT_ACCESS_SECRET,
       JWT_ACCESS_EXPIRES_IN: data.JWT_ACCESS_EXPIRES_IN,

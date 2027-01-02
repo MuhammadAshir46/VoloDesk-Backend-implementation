@@ -27,11 +27,12 @@ env:
   # Redis 7.4 test service (matches docker-compose.prod.yml version)
   REDIS_URL: redis://localhost:6379
   REDIS_DB: '0'
-  REDIS_JTI_DB: '1'
+  REDIS_JTI_DB:
+    '1'
 
-  # JWT test secrets (non-dev, distinct, 64 hex chars each — required by env.ts)
-  JWT_ACCESS_SECRET: 1111111111111111111111111111111111111111111111111111111111111111
-  JWT_REFRESH_SECRET: 2222222222222222222222222222222222222222222222222222222222222222
+    # JWT test secrets (64 hex chars, distinct — quoted to prevent YAML integer parsing)
+  JWT_ACCESS_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+  JWT_REFRESH_SECRET: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210'
 
   # CORS test origin (non-localhost passes env.ts production rules; test mode uses DEV_DEFAULTS otherwise)
   CORS_ORIGIN: https://test.example.com
@@ -128,6 +129,137 @@ jobs:
 
       - name: Apply database migrations
         run: npm run prisma:deploy
+
+      - name: Run full test suite with coverage
+        run: npm run test:coverage
+
+      - name: Upload coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Docker build validation — verifies Dockerfile stays buildable
+  # No push per D9 (test-only CI)
+  # ---------------------------------------------------------------------------
+  docker-build:
+    name: Docker Build Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: checks
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Verify package-lock.json exists
+        run: |
+          if [ ! -f package-lock.json ]; then
+            echo "::error::package-lock.json is missing — required for 'npm ci' in Dockerfile"
+            echo "::error::Run 'npm install --package-lock-only' locally and commit the file."
+            exit 1
+          fi
+
+      - name: Build backend image (no push)
+        run: docker build -f docker/Dockerfile -t fyp-pm-backend:ci .
+
+      - name: Verify image built
+        run: docker image inspect fyp-pm-backend:ci --format '{{.Id}}'
+
+  # ---------------------------------------------------------------------------
+  # Fast static checks — fail-fast feedback (~30-60 seconds)
+  # ---------------------------------------------------------------------------
+  checks:
+    name: Static Checks & Config Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: TypeScript type check
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Prisma schema validation
+        run: npm run prisma:validate
+
+      - name: Config unit tests (fast pre-check)
+        run: npx vitest run tests/unit/config/
+
+  # ---------------------------------------------------------------------------
+  # Full test suite — PostgreSQL + Redis services
+  # ---------------------------------------------------------------------------
+  test:
+    name: Test Suite (PG 16 + Redis 7)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: checks
+
+    services:
+      postgres:
+        image: postgres:16.4-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: fyp_pm_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fyp_pm_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Apply database migrations
+        run: npm run prisma:deploy
+
+      - name: Seed database (required by users.api.test.ts + gateway.rt.test.ts)
+        run: npm run prisma:seed
 
       - name: Run full test suite with coverage
         run: npm run test:coverage

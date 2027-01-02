@@ -1,5 +1,5 @@
-import "dotenv/config";
-import { PrismaClient } from '@prisma/client';
+import 'dotenv/config';
+import { Prisma, PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -92,81 +92,142 @@ async function main(): Promise<void> {
   console.info('[seed] Seeded demo users across all 4 global roles');
 
   // 4. Seed initial team (created by Administrator per CA-05)
-  const engineeringTeam = await prisma.team.create({
-    data: {
-      name: 'Core Platform Engineering',
-      description:
-        'Primary engineering team responsible for real-time collaboration and PIRAE analytics.',
-      members: {
-        create: [
-          {
-            userId: adminUser.id,
-            role: 'Admin-Assigned',
-            assignedBy: adminUser.id,
-          },
-          {
-            userId: pmUser.id,
-            role: 'Admin-Assigned',
-            assignedBy: adminUser.id,
-          },
-          {
-            userId: memberUser1.id,
-            role: 'Member',
-            assignedBy: pmUser.id,
-          },
-          {
-            userId: memberUser2.id,
-            role: 'Member',
-            assignedBy: pmUser.id,
-          },
-          {
-            userId: viewerUser.id,
-            role: 'Member',
-            assignedBy: adminUser.id,
-          },
-        ],
-      },
-    },
+  let engineeringTeam = await prisma.team.findFirst({
+    where: { name: 'Core Platform Engineering' },
   });
+  if (!engineeringTeam) {
+    engineeringTeam = await prisma.team.create({
+      data: {
+        name: 'Core Platform Engineering',
+        description:
+          'Primary engineering team responsible for real-time collaboration and PIRAE analytics.',
+      },
+    });
+  }
+
+  const teamMembersToEnsure = [
+    {
+      userId: adminUser.id,
+      role: 'Admin-Assigned',
+      assignedBy: adminUser.id,
+    },
+    {
+      userId: pmUser.id,
+      role: 'Admin-Assigned',
+      assignedBy: adminUser.id,
+    },
+    {
+      userId: memberUser1.id,
+      role: 'Member',
+      assignedBy: pmUser.id,
+    },
+    {
+      userId: memberUser2.id,
+      role: 'Member',
+      assignedBy: pmUser.id,
+    },
+    {
+      userId: viewerUser.id,
+      role: 'Member',
+      assignedBy: adminUser.id,
+    },
+  ];
+  for (const member of teamMembersToEnsure) {
+    await prisma.teamMember.upsert({
+      where: {
+        teamId_userId: {
+          teamId: engineeringTeam.id,
+          userId: member.userId,
+        },
+      },
+      update: {},
+      create: {
+        teamId: engineeringTeam.id,
+        userId: member.userId,
+        role: member.role,
+        assignedBy: member.assignedBy,
+      },
+    });
+  }
   console.info(`[seed] Seeded Team: "${engineeringTeam.name}" with 5 members`);
 
   // 5. Seed project (G-03 start_date included)
-  const project = await prisma.project.create({
-    data: {
+  let project = await prisma.project.findFirst({
+    where: {
       teamId: engineeringTeam.id,
       title: 'Real-Time Collaboration Platform v3.0',
-      description: 'Design and rollout of the distributed project management backend engine.',
-      status: 'Active',
-      priority: 'HIGH', // ⚠️ uppercase per CHECK constraint
-      startDate: new Date('2026-11-01T00:00:00Z'),
-      deadline: new Date('2026-12-15T23:59:59Z'),
-      members: {
-        create: [
-          {
-            userId: pmUser.id,
-            role: 'Manager', // ⚠️ mixed case per CHECK constraint
-          },
-          {
-            userId: memberUser1.id,
-            role: 'Contributor',
-          },
-          {
-            userId: memberUser2.id,
-            role: 'Contributor',
-          },
-          {
-            userId: viewerUser.id,
-            role: 'Viewer',
-          },
-        ],
-      },
     },
   });
+  if (!project) {
+    project = await prisma.project.create({
+      data: {
+        teamId: engineeringTeam.id,
+        title: 'Real-Time Collaboration Platform v3.0',
+        description: 'Design and rollout of the distributed project management backend engine.',
+        status: 'Active',
+        priority: 'HIGH', // ⚠️ uppercase per CHECK constraint
+        startDate: new Date('2026-11-01T00:00:00Z'),
+        deadline: new Date('2026-12-15T23:59:59Z'),
+      },
+    });
+  }
+
+  const projectMembersToEnsure = [
+    {
+      userId: pmUser.id,
+      role: 'Manager', // ⚠️ mixed case per CHECK constraint
+    },
+    {
+      userId: memberUser1.id,
+      role: 'Contributor',
+    },
+    {
+      userId: memberUser2.id,
+      role: 'Contributor',
+    },
+    {
+      userId: viewerUser.id,
+      role: 'Viewer',
+    },
+  ];
+  for (const member of projectMembersToEnsure) {
+    await prisma.projectMember.upsert({
+      where: {
+        projectId_userId: {
+          projectId: project.id,
+          userId: member.userId,
+        },
+      },
+      update: {},
+      create: {
+        projectId: project.id,
+        userId: member.userId,
+        role: member.role,
+      },
+    });
+  }
   console.info(`[seed] Seeded Project: "${project.title}"`);
 
   // 6. Seed sample tasks (G-04 start_date & completed_at included)
-  await prisma.task.create({
-    data: {
+  async function ensureTask(data: Prisma.TaskUncheckedCreateInput, assigneeUserIds: string[]) {
+    let task = await prisma.task.findFirst({
+      where: { projectId: data.projectId, title: data.title },
+    });
+    if (!task) {
+      task = await prisma.task.create({ data });
+    }
+    for (const userId of assigneeUserIds) {
+      await prisma.taskAssignee.upsert({
+        where: { taskId_userId: { taskId: task.id, userId } },
+        update: {},
+        create: { taskId: task.id, userId },
+      });
+    }
+    return task;
+  }
+
+  await ensureTask(
+    {
       projectId: project.id,
       title: 'Architect PostgreSQL Relational Schema & Constraints',
       description: 'Define relational schema with CHECK constraints and append-only audit trigger.',
@@ -180,14 +241,12 @@ async function main(): Promise<void> {
         { title: 'Draft ERD and foreign key cascades', done: true },
         { title: 'Write immutable audit trigger', done: true },
       ],
-      assignees: {
-        create: [{ userId: memberUser1.id }],
-      },
     },
-  });
+    [memberUser1.id],
+  );
 
-  const task2 = await prisma.task.create({
-    data: {
+  const task2 = await ensureTask(
+    {
       projectId: project.id,
       title: 'Implement Socket.IO Redis Pub/Sub Gateway',
       description: 'Setup 13 frozen events room distribution and JWT handshake authentication.',
@@ -200,14 +259,12 @@ async function main(): Promise<void> {
         { title: 'Configure Redis publisher and subscriber clients', done: true },
         { title: 'Implement room-level authorization', done: false },
       ],
-      assignees: {
-        create: [{ userId: memberUser1.id }, { userId: memberUser2.id }],
-      },
     },
-  });
+    [memberUser1.id, memberUser2.id],
+  );
 
-  const task3 = await prisma.task.create({
-    data: {
+  const task3 = await ensureTask(
+    {
       projectId: project.id,
       title: 'Build PIRAE Advisory Engine & Workers',
       description:
@@ -218,15 +275,20 @@ async function main(): Promise<void> {
       dueDate: new Date('2026-11-20T18:00:00Z'),
       estimatedEffort: 24.0,
       subtasks: [{ title: 'Implement workload risk 4-level rule', done: false }],
-      assignees: {
-        create: [{ userId: memberUser2.id }],
-      },
     },
-  });
+    [memberUser2.id],
+  );
 
   // 7. Seed dependency: task2 BLOCKS task3 (CA-11)
-  await prisma.taskDependency.create({
-    data: {
+  await prisma.taskDependency.upsert({
+    where: {
+      blockingTaskId_blockedTaskId: {
+        blockingTaskId: task2.id,
+        blockedTaskId: task3.id,
+      },
+    },
+    update: {},
+    create: {
       blockingTaskId: task2.id,
       blockedTaskId: task3.id,
       type: 'BLOCKS',

@@ -300,4 +300,121 @@ describe('Package B — startup & shutdown orchestration', () => {
     expect(mockDisconnectDb).toHaveBeenCalledTimes(1);
     expect(mockExit).toHaveBeenCalledTimes(1);
   });
+
+  it('T6: closeBullmq executes between io.close and redis.disconnectAll when provided', async () => {
+    vi.doMock('../../../src/config/env.js', () => ({
+      env: { PORT: 3000, HOST: '0.0.0.0', LOG_LEVEL: 'info', CORS_ORIGIN: '*', NODE_ENV: 'test' },
+    }));
+    vi.doMock('../../../src/core/logger/index.js', () => ({
+      logger: { info: vi.fn(), fatal: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    }));
+    vi.doMock('../../../src/core/db/prisma.js', () => ({
+      prisma: {},
+      disconnectDatabase: vi.fn(async () => {}),
+    }));
+    vi.doMock('../../../src/infra/redis/client.js', () => ({
+      redisLifecycle: {
+        disconnectAll: vi.fn(async () => {}),
+      },
+    }));
+    vi.doMock('../../../src/infra/redis/bullmq.js', () => ({
+      closeBullmqConnection: vi.fn(async () => {}),
+    }));
+
+    const { shutdown, resetShutdownForTest } = await import('../../../src/bootstrap/shutdown.js');
+    resetShutdownForTest();
+
+    const sequence: string[] = [];
+    const mockCloseBullmq = vi.fn(async () => {
+      sequence.push('closeBullmq');
+    });
+    const mockRedis = {
+      disconnectAll: vi.fn(async () => {
+        sequence.push('redis.disconnectAll');
+      }),
+    };
+    const mockDisconnectDb = vi.fn(async () => {
+      sequence.push('prisma.disconnect');
+    });
+    const mockExit = vi.fn((code: number) => {
+      sequence.push(`exit(${code})`);
+    });
+
+    await shutdown('SIGTERM', {
+      server: {
+        close: vi.fn((cb?: () => void) => {
+          sequence.push('http.close');
+          cb?.();
+        }),
+        closeIdleConnections: vi.fn(),
+      } as unknown as import('http').Server,
+      io: {
+        close: vi.fn(() => {
+          sequence.push('io.close');
+        }),
+      },
+      closeBullmq: mockCloseBullmq,
+      redis: mockRedis,
+      disconnectDb: mockDisconnectDb,
+      exit: mockExit,
+      drainTimeoutMs: 100,
+    });
+
+    expect(mockCloseBullmq).toHaveBeenCalledTimes(1);
+    expect(sequence).toEqual([
+      'http.close',
+      'io.close',
+      'closeBullmq',
+      'redis.disconnectAll',
+      'prisma.disconnect',
+      'exit(0)',
+    ]);
+  });
+
+  it('T7: shutdown continues and logs warning if closeBullmq rejects', async () => {
+    const warnMock = vi.fn();
+    vi.doMock('../../../src/config/env.js', () => ({
+      env: { PORT: 3000, HOST: '0.0.0.0', LOG_LEVEL: 'info', CORS_ORIGIN: '*', NODE_ENV: 'test' },
+    }));
+    vi.doMock('../../../src/core/logger/index.js', () => ({
+      logger: { info: vi.fn(), fatal: vi.fn(), warn: warnMock, error: vi.fn() },
+    }));
+    vi.doMock('../../../src/core/db/prisma.js', () => ({
+      prisma: {},
+      disconnectDatabase: vi.fn(async () => {}),
+    }));
+    vi.doMock('../../../src/infra/redis/client.js', () => ({
+      redisLifecycle: {
+        disconnectAll: vi.fn(async () => {}),
+      },
+    }));
+    vi.doMock('../../../src/infra/redis/bullmq.js', () => ({
+      closeBullmqConnection: vi.fn(async () => {}),
+    }));
+
+    const { shutdown, resetShutdownForTest } = await import('../../../src/bootstrap/shutdown.js');
+    resetShutdownForTest();
+
+    const mockRedis = { disconnectAll: vi.fn(async () => {}) };
+    const mockDisconnectDb = vi.fn(async () => {});
+    const mockExit = vi.fn();
+    const boom = new Error('BullMQ close failure');
+
+    await shutdown('SIGTERM', {
+      server: null,
+      io: null,
+      closeBullmq: vi.fn(async () => {
+        throw boom;
+      }),
+      redis: mockRedis,
+      disconnectDb: mockDisconnectDb,
+      exit: mockExit,
+      drainTimeoutMs: 100,
+    });
+
+    expect(warnMock).toHaveBeenCalledWith({ err: boom }, 'closeBullmq failed during shutdown');
+    expect(mockRedis.disconnectAll).toHaveBeenCalledTimes(1);
+    expect(mockDisconnectDb).toHaveBeenCalledTimes(1);
+    expect(mockExit).toHaveBeenCalledWith(0);
+  });
 });

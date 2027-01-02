@@ -1,27 +1,27 @@
-import http from "http";
-import { AddressInfo } from "net";
-import { randomUUID } from "crypto";
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
-import { Socket as ClientSocket } from "socket.io-client";
-import { createApp } from "../../src/app.js";
-import { initSocketGateway, AppSocketServer } from "../../src/realtime/gateway.js";
-import { publishRealtime } from "../../src/infra/redis/publisher.js";
-import { prisma } from "../../src/core/db/prisma.js";
-import { ERROR_CODES } from "../../src/core/errors/codes.js";
+import http from 'http';
+import { AddressInfo } from 'net';
+import { randomUUID } from 'crypto';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { Socket as ClientSocket } from 'socket.io-client';
+import { createApp } from '../../src/app.js';
+import { initSocketGateway, AppSocketServer } from '../../src/realtime/gateway.js';
+import { publishRealtime } from '../../src/infra/redis/publisher.js';
+import { prisma } from '../../src/core/db/prisma.js';
+import { ERROR_CODES } from '../../src/core/errors/codes.js';
 import {
   projectRoom,
   userRoom,
   NotificationCreatedEnvelope,
   TaskCreatedEnvelope,
-} from "../../shared/socket.contract.js";
+} from '../../shared/socket.contract.js';
 import {
   buildTestJwt,
   connectTestSocket,
   waitForEvent,
   waitForConnectError,
-} from "../helpers/socket-test-helpers.js";
+} from '../helpers/socket-test-helpers.js';
 
-describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", () => {
+describe('Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)', () => {
   let server: http.Server;
   let io: AppSocketServer;
   let port: number;
@@ -39,25 +39,25 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
   beforeAll(async () => {
     // 1. Fetch real seeded users from PostgreSQL
     const admin = await prisma.user.findUnique({
-      where: { email: "admin@fyp.local" },
+      where: { email: 'admin@fyp.local' },
       select: { id: true, email: true, globalRole: true },
     });
     const pm = await prisma.user.findUnique({
-      where: { email: "pm@fyp.local" },
+      where: { email: 'pm@fyp.local' },
       select: { id: true, email: true, globalRole: true },
     });
     const dev1 = await prisma.user.findUnique({
-      where: { email: "dev1@fyp.local" },
+      where: { email: 'dev1@fyp.local' },
       select: { id: true, email: true, globalRole: true },
     });
     const viewer = await prisma.user.findUnique({
-      where: { email: "viewer@fyp.local" },
+      where: { email: 'viewer@fyp.local' },
       select: { id: true, email: true, globalRole: true },
     });
 
     if (!admin || !pm || !dev1 || !viewer) {
       throw new Error(
-        "Seeded test users (admin, pm, dev1, viewer) not found. Run `npm run prisma:seed` first.",
+        'Seeded test users (admin, pm, dev1, viewer) not found. Run `npm run prisma:seed` first.',
       );
     }
 
@@ -68,17 +68,17 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
 
     // 2. Fetch or create a non-member user for test case (g)
     let nonMember = await prisma.user.findUnique({
-      where: { email: "test-nonmember@fyp.local" },
+      where: { email: 'test-nonmember@fyp.local' },
       select: { id: true, email: true, globalRole: true },
     });
 
     if (!nonMember) {
       nonMember = await prisma.user.create({
         data: {
-          email: "test-nonmember@fyp.local",
-          passwordHash: "dummyhash",
-          fullName: "Non-Project Viewer",
-          globalRole: "Viewer",
+          email: 'test-nonmember@fyp.local',
+          passwordHash: 'dummyhash',
+          fullName: 'Non-Project Viewer',
+          globalRole: 'Viewer',
           configuredCapacityHours: 40,
           isActive: true,
         },
@@ -94,9 +94,7 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
     });
 
     if (!project) {
-      throw new Error(
-        "Seeded test project not found. Run `npm run prisma:seed` first.",
-      );
+      throw new Error('Seeded test project not found. Run `npm run prisma:seed` first.');
     }
 
     seededProject = project;
@@ -106,7 +104,7 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
     server = http.createServer(app);
 
     await new Promise<void>((resolve) => {
-      server.listen(0, "127.0.0.1", () => {
+      server.listen(0, '127.0.0.1', () => {
         const addr = server.address() as AddressInfo;
         port = addr.port;
         resolve();
@@ -144,42 +142,41 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-    await prisma.$disconnect();
   });
 
   // ==========================================================================
   // Test Case (a): Valid token -> connects; auto-joined user:{userId} room
   // ==========================================================================
-  it("(a) connects with valid token and auto-joins personal user room", async () => {
+  it('(a) connects with valid token and auto-joins personal user room', async () => {
     const token = buildTestJwt(pmUser.id, { globalRole: pmUser.globalRole });
     const socket = connectTestSocket(port, token);
     openSockets.push(socket);
 
-    await waitForEvent(socket, "connect");
+    await waitForEvent(socket, 'connect');
     expect(socket.connected).toBe(true);
 
     // Verify personal room membership by publishing notification.created to user:{userId}
     const uniqueNotificationId = randomUUID();
     const notificationPromise = waitForEvent<NotificationCreatedEnvelope>(
       socket,
-      "notification.created",
+      'notification.created',
       (env) => env.data.notificationId === uniqueNotificationId,
     );
 
     await publishRealtime(
-      "notification.created",
+      'notification.created',
       undefined,
       pmUser.id,
       {
         notificationId: uniqueNotificationId,
-        type: "TASK_ASSIGNED",
-        payload: { title: "Assigned Task" },
+        type: 'TASK_ASSIGNED',
+        payload: { title: 'Assigned Task' },
       },
       [userRoom(pmUser.id)],
     );
 
     const received = await notificationPromise;
-    expect(received.event).toBe("notification.created");
+    expect(received.event).toBe('notification.created');
     expect(received.actorId).toBe(pmUser.id);
     expect(received.data.notificationId).toBe(uniqueNotificationId);
   });
@@ -187,7 +184,7 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
   // ==========================================================================
   // Test Case (b): Missing token -> handshake rejected with AUTH_TOKEN_MISSING
   // ==========================================================================
-  it("(b) rejects handshake when token is missing", async () => {
+  it('(b) rejects handshake when token is missing', async () => {
     const socket = connectTestSocket(port, null);
     openSockets.push(socket);
 
@@ -199,9 +196,9 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
   // ==========================================================================
   // Test Case (c): Expired token -> handshake rejected with AUTH_TOKEN_EXPIRED
   // ==========================================================================
-  it("(c) rejects handshake when token is expired", async () => {
+  it('(c) rejects handshake when token is expired', async () => {
     const token = buildTestJwt(pmUser.id, {
-      expiresIn: "1ms",
+      expiresIn: '1ms',
       globalRole: pmUser.globalRole,
     });
 
@@ -219,9 +216,9 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
   // ==========================================================================
   // Test Case (d): Tampered token -> handshake rejected with AUTH_TOKEN_INVALID
   // ==========================================================================
-  it("(d) rejects handshake when token signature is invalid/tampered", async () => {
+  it('(d) rejects handshake when token signature is invalid/tampered', async () => {
     const token = buildTestJwt(pmUser.id, {
-      secret: "invalid-signature-key-that-does-not-match-env-secret-32ch",
+      secret: 'invalid-signature-key-that-does-not-match-env-secret-32ch',
     });
 
     const socket = connectTestSocket(port, token);
@@ -235,7 +232,7 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
   // ==========================================================================
   // Test Case (e): Inactive user -> rejected with AUTH_ACCOUNT_INACTIVE (FR-RT-03)
   // ==========================================================================
-  it("(e) rejects handshake when user is deactivated (FR-RT-03)", async () => {
+  it('(e) rejects handshake when user is deactivated (FR-RT-03)', async () => {
     // Set user inactive in PostgreSQL
     await prisma.user.update({
       where: { id: dev1User.id },
@@ -254,17 +251,17 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
   // ==========================================================================
   // Test Case (f): subscribe:project with valid member -> ack { ok: true } and receives event
   // ==========================================================================
-  it("(f) allows valid project member to subscribe and receive project room events", async () => {
+  it('(f) allows valid project member to subscribe and receive project room events', async () => {
     const token = buildTestJwt(pmUser.id, { globalRole: pmUser.globalRole });
     const socket = connectTestSocket(port, token);
     openSockets.push(socket);
 
-    await waitForEvent(socket, "connect");
+    await waitForEvent(socket, 'connect');
 
     // Subscribe to seeded project
     const ack = await new Promise<{ ok: boolean; room?: string }>((resolve) => {
       socket.emit(
-        "subscribe:project",
+        'subscribe:project',
         { projectId: seededProject.id },
         (res: { ok: boolean; room?: string }) => resolve(res),
       );
@@ -277,25 +274,25 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
     const uniqueTaskId = randomUUID();
     const taskPromise = waitForEvent<TaskCreatedEnvelope>(
       socket,
-      "task.created",
+      'task.created',
       (env) => env.data.taskId === uniqueTaskId,
     );
 
     await publishRealtime(
-      "task.created",
+      'task.created',
       seededProject.id,
       pmUser.id,
       {
         taskId: uniqueTaskId,
-        title: "Integration Test Task",
-        status: "TODO",
-        priority: "HIGH",
+        title: 'Integration Test Task',
+        status: 'TODO',
+        priority: 'HIGH',
       },
       [projectRoom(seededProject.id)],
     );
 
     const received = await taskPromise;
-    expect(received.event).toBe("task.created");
+    expect(received.event).toBe('task.created');
     expect(received.projectId).toBe(seededProject.id);
     expect(received.data.taskId).toBe(uniqueTaskId);
   });
@@ -303,24 +300,23 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
   // ==========================================================================
   // Test Case (g): subscribe:project with non-member -> ack { ok: false, AUTHZ_NOT_PROJECT_MEMBER }
   // ==========================================================================
-  it("(g) rejects project subscription for non-member with AUTHZ_NOT_PROJECT_MEMBER", async () => {
+  it('(g) rejects project subscription for non-member with AUTHZ_NOT_PROJECT_MEMBER', async () => {
     const token = buildTestJwt(nonMemberUser.id, {
       globalRole: nonMemberUser.globalRole,
     });
     const socket = connectTestSocket(port, token);
     openSockets.push(socket);
 
-    await waitForEvent(socket, "connect");
+    await waitForEvent(socket, 'connect');
 
     const ack = await new Promise<{
       ok: boolean;
       error?: { code: string; message: string };
     }>((resolve) => {
       socket.emit(
-        "subscribe:project",
+        'subscribe:project',
         { projectId: seededProject.id },
-        (res: { ok: boolean; error?: { code: string; message: string } }) =>
-          resolve(res),
+        (res: { ok: boolean; error?: { code: string; message: string } }) => resolve(res),
       );
     });
 
@@ -331,17 +327,17 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
   // ==========================================================================
   // Test Case (h): Administrator bypass -> admin can subscribe without project membership
   // ==========================================================================
-  it("(h) allows Administrator to bypass project scope and subscribe (Rule 9)", async () => {
+  it('(h) allows Administrator to bypass project scope and subscribe (Rule 9)', async () => {
     // adminUser is NOT a project member in seed.ts, but has globalRole: Administrator
-    const token = buildTestJwt(adminUser.id, { globalRole: "Administrator" });
+    const token = buildTestJwt(adminUser.id, { globalRole: 'Administrator' });
     const socket = connectTestSocket(port, token);
     openSockets.push(socket);
 
-    await waitForEvent(socket, "connect");
+    await waitForEvent(socket, 'connect');
 
     const ack = await new Promise<{ ok: boolean; room?: string }>((resolve) => {
       socket.emit(
-        "subscribe:project",
+        'subscribe:project',
         { projectId: seededProject.id },
         (res: { ok: boolean; room?: string }) => resolve(res),
       );
@@ -354,21 +350,21 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
   // ==========================================================================
   // Test Case (i): unsubscribe:project -> leaves room; subsequent event not received
   // ==========================================================================
-  it("(i) stops receiving project events after unsubscribe:project", async () => {
+  it('(i) stops receiving project events after unsubscribe:project', async () => {
     const token = buildTestJwt(pmUser.id, { globalRole: pmUser.globalRole });
     const socket = connectTestSocket(port, token);
     openSockets.push(socket);
 
-    await waitForEvent(socket, "connect");
+    await waitForEvent(socket, 'connect');
 
     // 1. Join room
     await new Promise<{ ok: boolean }>((resolve) => {
-      socket.emit("subscribe:project", { projectId: seededProject.id }, resolve);
+      socket.emit('subscribe:project', { projectId: seededProject.id }, resolve);
     });
 
     // 2. Leave room
     const leaveAck = await new Promise<{ ok: boolean }>((resolve) => {
-      socket.emit("unsubscribe:project", { projectId: seededProject.id }, resolve);
+      socket.emit('unsubscribe:project', { projectId: seededProject.id }, resolve);
     });
     expect(leaveAck.ok).toBe(true);
 
@@ -376,21 +372,21 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
     const unreachedTaskId = randomUUID();
     let receivedEvent = false;
 
-    socket.on("task.created", (env: TaskCreatedEnvelope) => {
+    socket.on('task.created', (env: TaskCreatedEnvelope) => {
       if (env.data.taskId === unreachedTaskId) {
         receivedEvent = true;
       }
     });
 
     await publishRealtime(
-      "task.created",
+      'task.created',
       seededProject.id,
       pmUser.id,
       {
         taskId: unreachedTaskId,
-        title: "Should Not Be Received",
-        status: "TODO",
-        priority: "LOW",
+        title: 'Should Not Be Received',
+        status: 'TODO',
+        priority: 'LOW',
       },
       [projectRoom(seededProject.id)],
     );
@@ -403,7 +399,7 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
   // ==========================================================================
   // Test Case (j): Pub/Sub fan-out across two clients
   // ==========================================================================
-  it("(j) fans out Redis Pub/Sub events to multiple subscribed clients", async () => {
+  it('(j) fans out Redis Pub/Sub events to multiple subscribed clients', async () => {
     const token1 = buildTestJwt(pmUser.id, { globalRole: pmUser.globalRole });
     const token2 = buildTestJwt(viewerUser.id, {
       globalRole: viewerUser.globalRole,
@@ -413,44 +409,37 @@ describe("Socket.IO Real-Time Gateway Integration (SRS §4.7, §7.2, §7.4)", ()
     const socket2 = connectTestSocket(port, token2);
     openSockets.push(socket1, socket2);
 
-    await Promise.all([
-      waitForEvent(socket1, "connect"),
-      waitForEvent(socket2, "connect"),
-    ]);
+    await Promise.all([waitForEvent(socket1, 'connect'), waitForEvent(socket2, 'connect')]);
 
     // Both sockets subscribe to the same seeded project
     await Promise.all([
-      new Promise((r) =>
-        socket1.emit("subscribe:project", { projectId: seededProject.id }, r),
-      ),
-      new Promise((r) =>
-        socket2.emit("subscribe:project", { projectId: seededProject.id }, r),
-      ),
+      new Promise((r) => socket1.emit('subscribe:project', { projectId: seededProject.id }, r)),
+      new Promise((r) => socket2.emit('subscribe:project', { projectId: seededProject.id }, r)),
     ]);
 
     const fanoutTaskId = randomUUID();
 
     const promise1 = waitForEvent<TaskCreatedEnvelope>(
       socket1,
-      "task.created",
+      'task.created',
       (env) => env.data.taskId === fanoutTaskId,
     );
     const promise2 = waitForEvent<TaskCreatedEnvelope>(
       socket2,
-      "task.created",
+      'task.created',
       (env) => env.data.taskId === fanoutTaskId,
     );
 
     // Publish single real-time event to project room
     await publishRealtime(
-      "task.created",
+      'task.created',
       seededProject.id,
       pmUser.id,
       {
         taskId: fanoutTaskId,
-        title: "Fan-out Broadcast Task",
-        status: "IN_PROGRESS",
-        priority: "CRITICAL",
+        title: 'Fan-out Broadcast Task',
+        status: 'IN_PROGRESS',
+        priority: 'CRITICAL',
       },
       [projectRoom(seededProject.id)],
     );

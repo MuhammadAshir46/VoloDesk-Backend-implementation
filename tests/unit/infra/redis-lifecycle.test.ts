@@ -170,7 +170,10 @@ describe('Package B — RedisInfrastructure lifecycle', () => {
     const infra = new RedisInfrastructure({ clients });
     createdInfras.push(infra);
 
-    clients.main.emit('error', new Error('Connection failed for rediss://user:secretpass@redis.internal:6379'));
+    clients.main.emit(
+      'error',
+      new Error('Connection failed for rediss://user:secretpass@redis.internal:6379'),
+    );
 
     expect(warnSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -220,5 +223,107 @@ describe('Package B — RedisInfrastructure lifecycle', () => {
     expect(degraded.ready).toBe(false);
     expect(degraded.clients.jti).toBe('down');
     expect(degraded.clients.main).toBe('up');
+  });
+
+  it('T1: retryStrategy retries indefinitely with 2000 ms cap after client was ready once', () => {
+    const infra = new RedisInfrastructure({
+      url: 'redis://127.0.0.1:1',
+      connectTimeoutMs: 400,
+      maxRetries: 2,
+    });
+    createdInfras.push(infra);
+
+    const jti = infra.getJtiClient();
+    const retryStrategy = jti.options.retryStrategy as (times: number) => number | null;
+    expect(typeof retryStrategy).toBe('function');
+
+    jti.emit('ready');
+
+    expect(retryStrategy(10)).toBe(2000);
+    expect(retryStrategy(100)).toBe(2000);
+    expect(retryStrategy(1000)).toBe(2000);
+  });
+
+  it('T2: retryStrategy stops after maxRetries before client was ever ready', () => {
+    const maxRetries = 2;
+    const infra = new RedisInfrastructure({
+      url: 'redis://127.0.0.1:1',
+      connectTimeoutMs: 400,
+      maxRetries,
+    });
+    createdInfras.push(infra);
+
+    const jti = infra.getJtiClient();
+    const retryStrategy = jti.options.retryStrategy as (times: number) => number | null;
+
+    const withinLimit = retryStrategy(maxRetries);
+    expect(typeof withinLimit).toBe('number');
+    expect(withinLimit).toBeLessThanOrEqual(2000);
+    expect(retryStrategy(maxRetries + 1)).toBeNull();
+  });
+
+  it.each([
+    'WRONGPASS invalid username-password pair',
+    'NOAUTH Authentication required.',
+    'ERR AUTH called without any password',
+  ])('T3: fatal auth error (%s) at runtime stops reconnection immediately', (errMsg) => {
+    vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const infra = new RedisInfrastructure({
+      url: 'redis://127.0.0.1:1',
+      connectTimeoutMs: 400,
+      maxRetries: 2,
+    });
+    createdInfras.push(infra);
+
+    const jti = infra.getJtiClient();
+    const retryStrategy = jti.options.retryStrategy as (times: number) => number | null;
+    const disconnectSpy = vi.spyOn(jti, 'disconnect').mockImplementation(() => {});
+
+    try {
+      jti.emit('ready');
+      jti.emit('error', new Error(errMsg));
+
+      expect(disconnectSpy).toHaveBeenCalledWith(false);
+      expect(retryStrategy(1)).toBeNull();
+    } finally {
+      disconnectSpy.mockRestore();
+    }
+  });
+
+  it('T4: disconnectAll() prevents further retries via shuttingDown guard', async () => {
+    const infra = new RedisInfrastructure({
+      url: 'redis://127.0.0.1:1',
+      connectTimeoutMs: 400,
+      maxRetries: 2,
+    });
+    createdInfras.push(infra);
+
+    const jti = infra.getJtiClient();
+    const retryStrategy = jti.options.retryStrategy as (times: number) => number | null;
+
+    jti.emit('ready');
+    expect(retryStrategy(10)).toBe(2000);
+
+    await infra.disconnectAll();
+
+    expect(retryStrategy(1)).toBeNull();
+    expect(retryStrategy(10)).toBeNull();
+  });
+
+  it('T5: exponent overflow safety — retryStrategy(1024) and retryStrategy(2000) return 2000', () => {
+    const infra = new RedisInfrastructure({
+      url: 'redis://127.0.0.1:1',
+      connectTimeoutMs: 400,
+      maxRetries: 2,
+    });
+    createdInfras.push(infra);
+
+    const jti = infra.getJtiClient();
+    const retryStrategy = jti.options.retryStrategy as (times: number) => number | null;
+
+    jti.emit('ready');
+
+    expect(retryStrategy(1024)).toBe(2000);
+    expect(retryStrategy(2000)).toBe(2000);
   });
 });

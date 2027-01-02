@@ -3,6 +3,7 @@ import { logger } from '../core/logger/index.js';
 import { healthRegistry } from '../core/health/registry.js';
 import { disconnectDatabase } from '../core/db/prisma.js';
 import { redisLifecycle } from '../infra/redis/client.js';
+import { closeBullmqConnection } from '../infra/redis/bullmq.js';
 
 export interface ClosableSocketServer {
   close: (cb?: (err?: Error) => void) => void;
@@ -11,6 +12,7 @@ export interface ClosableSocketServer {
 export interface ShutdownContext {
   server: http.Server | null;
   io: ClosableSocketServer | null;
+  closeBullmq?: () => Promise<void>;
   redis: { disconnectAll: () => Promise<void> };
   disconnectDb: () => Promise<void>;
   exit?: (code: number) => void;
@@ -71,10 +73,7 @@ export async function drainRequests(
   });
 }
 
-export async function shutdown(
-  signal: string,
-  overrideContext?: ShutdownContext,
-): Promise<void> {
+export async function shutdown(signal: string, overrideContext?: ShutdownContext): Promise<void> {
   if (isShuttingDown) {
     return shutdownPromise ?? Promise.resolve();
   }
@@ -84,6 +83,7 @@ export async function shutdown(
     activeContext ?? {
       server: null,
       io: null,
+      closeBullmq: closeBullmqConnection,
       redis: redisLifecycle,
       disconnectDb: disconnectDatabase,
     };
@@ -105,6 +105,15 @@ export async function shutdown(
         ctx.io.close();
       } catch (err: unknown) {
         logger.warn({ err }, 'Error while closing Socket.IO server');
+      }
+    }
+
+    // Close BullMQ shared connection (no-op if already closed by stopRetentionWorker)
+    if (ctx.closeBullmq) {
+      try {
+        await ctx.closeBullmq();
+      } catch (err: unknown) {
+        logger.warn({ err }, 'closeBullmq failed during shutdown');
       }
     }
 
