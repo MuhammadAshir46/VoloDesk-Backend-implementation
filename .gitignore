@@ -63,3 +63,6 @@ perf/results/
 perf/k6/fixtures/*.pdf
 perf/k6/fixtures/*.png
 perf/k6/fixtures/*.txt
+
+# Local database backups
+*.sql
