@@ -129,6 +129,9 @@ jobs:
       - name: Apply database migrations
         run: npm run prisma:deploy
 
+      - name: Seed database (required by users.api.test.ts + gateway.rt.test.ts)
+        run: npm run prisma:seed
+
       - name: Run full test suite with coverage
         run: npm run test:coverage
 
