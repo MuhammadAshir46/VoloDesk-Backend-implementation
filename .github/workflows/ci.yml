@@ -29,9 +29,9 @@ env:
   REDIS_DB: '0'
   REDIS_JTI_DB: '1'
 
-  # JWT test secrets (non-dev, distinct, 64 hex chars each — required by env.ts)
-  JWT_ACCESS_SECRET: 1111111111111111111111111111111111111111111111111111111111111111
-  JWT_REFRESH_SECRET: 2222222222222222222222222222222222222222222222222222222222222222
+  # JWT test secrets (64 hex chars, distinct — quoted to prevent YAML integer parsing)
+  JWT_ACCESS_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+  JWT_REFRESH_SECRET: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210'
 
   # CORS test origin (non-localhost passes env.ts production rules; test mode uses DEV_DEFAULTS otherwise)
   CORS_ORIGIN: https://test.example.com
